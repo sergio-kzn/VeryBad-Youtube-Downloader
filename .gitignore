@@ -1,0 +1,18 @@
+.idea
+.venv
+.run
+logs/
+data/
+build/
+dist/
+.gitignore
+.agent.lock*
+# Агентские артефакты: точные файлы, а не весь каталог планов — будущие
+# пользовательские планы остаются trackable.
+.hermes/plans/2026-12-09_081704-webfixes-audit.md
+.hermes/plans/2026-12-09_230904-webfixes-round2.md
+AGENTS.md
+__pycache__/
+.pytest_cache/
+resources/ffmpeg/ffmpeg.exe
+resources/ffmpeg/ffprobe.exe

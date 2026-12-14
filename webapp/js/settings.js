@@ -71,17 +71,23 @@ var Settings = (function () {
   // --- Описание вкладок: [ключ, тип, опции] -----------------------------
   var TABS = [
     { id: 'general', title: 'Общие', rows: [
+      { type: 'group', label: 'Окно и ввод' },
       { k: 'minimizeToTrayOnClose', type: 'bool', label: 'Сворачивать в трей при закрытии' },
       { k: 'minimizeToTrayOnMinimize', type: 'bool', label: 'Сворачивать в трей' },
       { k: 'paste_on_hotkey', type: 'bool', label: 'Вставлять ссылки при нажатии CTRL+V в окне программы' },
       { k: 'debug_logging', type: 'bool', label: 'Режим отладки (логи в папке logs)' },
+      { type: 'group', label: 'Внешний вид и язык' },
       { k: 'theme', type: 'theme', label: 'Тема оформления:',
         opts: [['dark', 'Тёмная'], ['light', 'Светлая'], ['auto', 'Как в системе']] },
       { k: 'language', type: 'language', label: 'Язык интерфейса:' },
+      { type: 'group', label: 'Подключение' },
       { k: 'connection.check_interval_seconds', type: 'int', label: 'Проверка подключения каждые:', min: 3, max: 600, suffix: ' сек' },
       { k: 'prevent_sleep', type: 'bool', label: 'Не давать компьютеру спать во время загрузок' },
+      { type: 'group', label: 'Обновления' },
       { k: 'updates.mode', type: 'enum', label: 'Проверять обновления:',
         opts: [['startup', 'При запуске'], ['manual', 'Вручную']] },
+      { k: 'updates.use_proxy', type: 'bool', label: 'Использовать настроенный прокси для обновлений' },
+      { k: 'updates.auto_install', type: 'bool', label: 'Автоматически скачивать и устанавливать обновления' },
       { type: 'update_check' },
     ] },
     { id: 'downloads', title: 'Загрузки', rows: [
@@ -476,13 +482,23 @@ var Settings = (function () {
     return wrap;
   }
 
-  // Кнопка «Проверить обновления» (вкладка «Общие»): запуск фоновой
-  // проверки + опрос состояния до результата.
+  // Кнопка «Проверить обновления» (вкладка «Общие»): действие зависит от
+  // состояния — проверка, скачивание за одно подтверждение или установка
+  // готового обновления; опрос идёт до терминального состояния.
   var updateCheckTimer = null;
+  var updateFlowApproval = null;
+
+  function clearUpdateApproval() { updateFlowApproval = null; }
+
+  function stopUpdatePoll() {
+    if (updateCheckTimer) { clearInterval(updateCheckTimer); updateCheckTimer = null; }
+  }
+
   function describeUpdateState(st) {
     if (!st) return '';
     if (st.status === 'checking') return t('Проверка обновлений…');
-    if (st.status === 'downloading') return t('Проверка обновлений…');
+    if (st.status === 'downloading') return t('Скачивание…');
+    if (st.status === 'installing') return t('Установка…');
     if (st.status === 'staged' || st.staged) {
       return t('Обновление до {} скачано. Перезапустить приложение сейчас?')
         .replace('{}', st.latest || '');
@@ -491,27 +507,48 @@ var Settings = (function () {
       return t('Не удалось проверить обновления: {}').replace('{}', st.error || '');
     }
     if (st.available) {
-      return t('Обновление доступно: {} → {} · клик — установить')
+      return t('Обновление доступно: {} → {}')
         .replace('{}', 'v' + st.current).replace('{}', 'v' + (st.latest || ''));
     }
     return t('У вас последняя версия');
   }
 
-  function runUpdateCheck(resultEl) {
-    Api.updates_check();
-    resultEl.textContent = t('Проверка обновлений…');
-    if (updateCheckTimer) clearInterval(updateCheckTimer);
+  function pollUpdateState(resultEl, onState) {
+    stopUpdatePoll();
     var polls = 0;
     updateCheckTimer = setInterval(function () {
       polls += 1;
-      if (polls > 45) { clearInterval(updateCheckTimer); updateCheckTimer = null; return; }
+      // Автоустановка ждёт занятые загрузки с шагом 5 с — прежние 45 с
+      // обрывали опрос раньше, чем появлялся staged. Потолок 30 мин.
+      if (polls > 1800) { stopUpdatePoll(); return; }
       Api.updates_state().then(function (st) {
         if (!st || st.status === 'checking' || st.status === 'downloading') return;
-        clearInterval(updateCheckTimer);
-        updateCheckTimer = null;
+        stopUpdatePoll();
         resultEl.textContent = describeUpdateState(st);
+        if (onState) onState(st);
       }).catch(function () {});
     }, 1000);
+  }
+
+  function runUpdateCheck(resultEl, onState) {
+    resultEl.textContent = t('Проверка обновлений…');
+    Api.updates_check().then(function (res) {
+      if (!res || !res.ok) {
+        stopUpdatePoll();
+        resultEl.textContent = t('Не удалось начать проверку обновлений');
+      }
+    }).catch(function () {
+      stopUpdatePoll();
+      resultEl.textContent = t('Не удалось начать проверку обновлений');
+    });
+    pollUpdateState(resultEl, onState);
+  }
+
+  function installUpdate() {
+    Api.updates_install_once().then(function (r) {
+      if (r && r.duplicate) return;
+      if (!r || !r.ok) Dialogs.toast(t('Не удалось запустить установщик обновления'));
+    }).catch(function () { Dialogs.toast(t('Не удалось запустить установщик обновления')); });
   }
 
   function buildUpdateCheck() {
@@ -520,18 +557,113 @@ var Settings = (function () {
     var btn = document.createElement('button');
     btn.className = 'dialogBtn';
     btn.id = 'settingsUpdateCheckBtn';
-    btn.textContent = t('Проверить обновления');
+    btn.classList.add('updateActionBtn');
+    btn.innerHTML = '<svg class="icon" aria-hidden="true"><use></use></svg>'
+      + '<span class="updateActionLabel"></span>';
+    var btnIcon = btn.querySelector('use');
+    var btnLabel = btn.querySelector('.updateActionLabel');
     var result = document.createElement('span');
     result.className = 'settingsHint';
     result.id = 'settingsUpdateResult';
+    var notes = document.createElement('details');
+    notes.className = 'updateNotes';
+    notes.hidden = true;
+    var summary = document.createElement('summary');
+    summary.textContent = t('Что нового');
+    var noteText = document.createElement('pre');
+    noteText.className = 'dialogLog';
+    notes.appendChild(summary);
+    notes.appendChild(noteText);
+    row.appendChild(notes);
+    function applyNotes(st) {
+      noteText.textContent = st && st.release_notes || '';
+      notes.hidden = !noteText.textContent;
+    }
+    function applyButton(st) {
+      var staged = st && st.status !== 'installing'
+        && (st.status === 'staged' || st.staged);
+      var busy = st && ['checking', 'downloading', 'installing'].indexOf(st.status) >= 0;
+      var label = busy ? describeUpdateState(st)
+        : staged ? t('Установить обновление')
+        : st && st.available ? t('Скачать и установить')
+        : st && st.status === 'error' ? t('Не удалось проверить обновления')
+        : t('Проверить обновления');
+      btnLabel.textContent = label;
+      btnIcon.setAttribute('href', '#icon-' + (staged ? 'rotate-ccw' : 'download'));
+      btnIcon.parentNode.classList.toggle('hidden',
+        !(staged || (st && st.available && !busy)));
+    }
+    function applyState(st) {
+      applyNotes(st);
+      applyButton(st);
+      // Одно подтверждение на цикл: staged после одобренного скачивания
+      // ставится без второго вопроса.
+      if (st && st.status === 'error') clearUpdateApproval();
+      if (updateFlowApproval && st && st.status !== 'installing'
+          && (st.status === 'staged' || st.staged)) {
+        if (String(st.latest || '') === updateFlowApproval.version) {
+          clearUpdateApproval();
+          installUpdate();
+        } else clearUpdateApproval();
+      } else if (updateFlowApproval && st && st.status !== 'downloading'
+                 && st.status !== 'checking') {
+        clearUpdateApproval();
+      }
+    }
     btn.addEventListener('click', function () {
-      runUpdateCheck(result);
+      Api.updates_state().then(function (st) {
+        if (st && st.status === 'installing') {
+          result.textContent = describeUpdateState(st);
+          return;
+        }
+        if (st && (st.status === 'staged' || st.staged)) {
+          if (updateFlowApproval && updateFlowApproval.version === String(st.latest || '')) {
+            clearUpdateApproval(); installUpdate(); return;
+          }
+          Dialogs.confirm(
+            t('Обновление до {} скачано. Перезапустить приложение сейчас?')
+              .replace('{}', st.latest || st.current || ''),
+            t('Приложение закроется, обновится и запустится заново.'))
+            .then(function (ok) { if (ok) installUpdate(); });
+          return;
+        }
+        if (st && st.available && st.status !== 'staged' && !st.staged) {
+          Dialogs.confirm(
+            t('Доступна новая версия {}. Установить сейчас?').replace('{}', st.latest || ''),
+            t('Приложение закроется, обновится и запустится заново.'))
+            .then(function (ok) {
+              if (!ok) return;
+              updateFlowApproval = { version: String(st.latest || '') };
+              result.textContent = t('Скачивание…');
+              Api.updates_apply().then(function (r) {
+                if (!r || !r.ok) {
+                  clearUpdateApproval();
+                  result.textContent = t('Не удалось начать загрузку обновления');
+                  return;
+                }
+                pollUpdateState(result, applyState);
+              }).catch(function () {
+                clearUpdateApproval();
+                result.textContent = t('Не удалось начать загрузку обновления');
+              });
+            });
+          return;
+        }
+        if (st && (st.status === 'checking' || st.status === 'downloading'
+                   || st.status === 'installing')) {
+          result.textContent = describeUpdateState(st);
+          pollUpdateState(result, applyState);
+          return;
+        }
+        runUpdateCheck(result, applyState);
+      }).catch(function () { runUpdateCheck(result, applyState); });
     });
     row.appendChild(btn);
     row.appendChild(result);
     // Актуальный статус при открытии страницы.
     Api.updates_state().then(function (st) {
       if (st && (st.status !== 'idle' || st.staged)) result.textContent = describeUpdateState(st);
+      applyState(st);
     }).catch(function () {});
     return row;
   }
@@ -935,6 +1067,8 @@ var Settings = (function () {
   }
 
   function close() {
+    stopUpdatePoll();
+    clearUpdateApproval();
     var dlg = el('settingsDialog');
     if (dlg) { dlg.classList.add('hidden'); return; }
     // Отдельное окно настроек: закрытие через мост
@@ -943,6 +1077,8 @@ var Settings = (function () {
 
   function retranslate() {
     // Полная перестройка страниц под новый словарь + перезаполнение
+    stopUpdatePoll(); // старый опрос ссылается на пересобранные элементы
+    clearUpdateApproval();
     var bar = el('settingsTabBar');
     bar.textContent = '';
     build();

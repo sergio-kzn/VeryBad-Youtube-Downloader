@@ -445,12 +445,21 @@ var Dialogs = (function () {
         if (res2 && res2.ok) {
           if (window.Toolbar && Toolbar.refresh) Toolbar.refresh();
         } else {
-          toast(I18n.t(kind === 'both'
-            ? 'Не удалось начать повторную загрузку.'
-            : 'Не удалось запустить исправление: файл или задача недоступны.'));
+          showRepairError(res2 && res2.code || 'repair_start_failed');
         }
       });
     });
+  }
+
+  function showRepairError(code) {
+    var keys = {
+      repair_source_missing: 'Файл для исправления не найден. Проверьте, что он доступен.',
+      repair_task_unavailable: 'Задача недоступна для исправления. Обновите проверку файла.',
+      repair_not_available: 'Диагноз больше не подходит для исправления. Проверьте файл повторно.',
+      repair_diagnosis_changed: 'Диагноз изменился. Проверьте файл повторно.',
+      repair_start_failed: 'Не удалось добавить исправление в очередь. Повторите попытку.',
+    };
+    toast(I18n.t(keys[code] || 'Не удалось запустить исправление. Повторите попытку.'));
   }
 
   function init() {
@@ -521,6 +530,7 @@ var Dialogs = (function () {
     showRename: showRename,
     showProbe: showProbe,
     showRepairPlan: showRepairPlan,
+    showRepairError: showRepairError,
     confirm: confirmAction,
     information: informationAction,
     doRefresh: doRefresh,

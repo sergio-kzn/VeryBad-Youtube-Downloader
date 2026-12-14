@@ -13,6 +13,7 @@ import logging
 import os
 import queue
 import socket
+import sys
 import threading
 import time
 import urllib.request
@@ -56,7 +57,7 @@ _SNAPSHOT_FIELDS = (
     "session_expired", "age_restricted", "file_missing",
     "quality_refresh_pending", "copy_of", "download_directory",
     "deletion_queued",
-    "probe_state", "probe_text", "mark_cancelled",
+    "probe_state", "probe_text", "mark_cancelled", "repair_feedback_code",
     # Волна 3b: таблица и контекстное меню
     "channel_url", "extra_info_loaded",
     "view_count", "probe_repairable", "probe_repair_kind", "subtitles_only",
@@ -433,6 +434,7 @@ def _signature(data: dict) -> tuple:
         data.get("view_count"),
         data.get("probe_state"), data.get("probe_text"),
         data.get("probe_repairable"), data.get("probe_repair_kind"),
+        data.get("repair_feedback_code"),
         data.get("subtitles_downloaded"), data.get("subtitles_available"),
         data.get("subscriber_count"), data.get("channel_avatar_url"),
         data.get("like_count"), data.get("comment_count"),
@@ -544,6 +546,8 @@ _SETTINGS_SPEC = {
     "youtube_auth.mark_settle_seconds": {"t": "int", "min": 1, "max": 120},
     # Обновления (last_check/last_seen_version — служебные, вне формы)
     "updates.mode": {"t": "enum", "values": ("startup", "manual")},
+    "updates.use_proxy": {"t": "bool"},
+    "updates.auto_install": {"t": "bool"},
 }
 
 _DEFAULTS = {
@@ -1161,7 +1165,25 @@ class Api:
         def work():
             import updater
             try:
-                updater.check_release(bridge._engine.config, manual=True)
+                config = bridge._engine.config
+                checked = updater.check_release(config, manual=True)
+                if (checked.get("available") and config.get("updates.auto_install", False)
+                        and getattr(sys, "frozen", False)):
+                    staged = updater.download_and_stage(config, "", "")
+                    if staged.get("staged") or staged.get("status") == "staged":
+                        # Opt-in installation waits until active download workers are idle.
+                        while self._has_busy_downloads():
+                            time.sleep(5)
+                        import webview_app
+                        install = getattr(webview_app, "_updates_install_api", None)
+                        if install:
+                            result = install()
+                            if not result or not result.get("ok"):
+                                # Молчаливый abort оставлял состояние staged
+                                # без объяснения — пишем причину в лог.
+                                logger.warning(
+                                    "updates_check: автоустановка не удалась: %s",
+                                    (result or {}).get("error"))
             except Exception as exc:  # check_release гасит всё сам
                 logger.warning("updates_check: %s", exc)
             bridge._queue_status_meta()
@@ -1730,11 +1752,13 @@ class Api:
             with engine._lock:
                 task = engine.tasks.get(vid)
                 path = getattr(task, "file_path", "") if task else ""
+            if not path or not Path(path).is_file():
+                results[vid] = {"ok": False, "error": "file missing or invalid"}
+                continue
             try:
-                if path and Path(path).is_file():
-                    Path(path).unlink()
-            except OSError as exc:
-                results[vid] = {"ok": False, "error": str(exc)}
+                Path(path).unlink()
+            except OSError:
+                results[vid] = {"ok": False, "error": "file could not be deleted"}
                 continue
             engine.remove_archive_entry(vid)
             with engine._lock:
@@ -2169,6 +2193,24 @@ class Api:
         return {"items": items}
 
     @staticmethod
+    def _repair_refusal_code(task, requested_kind=None) -> str:
+        """Stable, path-free reason for refusing a repair request."""
+        if not task or getattr(task, "status", "") != "completed":
+            return "repair_task_unavailable"
+        path = getattr(task, "file_path", "") or ""
+        if not path or not Path(path).is_file():
+            return "repair_source_missing"
+        if (getattr(task, "probe_state", "") != "error"
+                or not getattr(task, "probe_repairable", False)):
+            return "repair_not_available"
+        mode = getattr(task, "probe_repair_kind", "") or ""
+        if mode not in ("video", "audio", "both"):
+            return "repair_not_available"
+        if requested_kind is not None and requested_kind != mode:
+            return "repair_diagnosis_changed"
+        return ""
+
+    @staticmethod
     def _probe_repair_available(task) -> bool:
         """Один гейт для меню и исполнения ремонта по последнему диагнозу."""
         if (task is None or getattr(task, "status", "") != "completed"
@@ -2187,6 +2229,8 @@ class Api:
         with engine._lock:
             task = engine.tasks.get(video_id)
         if task is None:
+            if action in ("probe_repair", "probe_repair_go"):
+                return {"ok": False, "code": "repair_task_unavailable"}
             return {"ok": False, "error": "task not found"}
         if action == "pause":
             return {"ok": bool(engine.pause_task(video_id))}
@@ -2355,8 +2399,9 @@ class Api:
             # kind both решается на probe_repair_go — на уровне
             # repair_task «both» означает докачку аудио; здесь
             # полная перекачка выполняется только после подтверждения.
-            if not self._probe_repair_available(task):
-                return {"ok": False, "error": "probe not repairable"}
+            refusal = self._repair_refusal_code(task)
+            if refusal:
+                return {"ok": False, "code": refusal}
             mode = task.probe_repair_kind
             return {
                 "ok": False,
@@ -2367,14 +2412,17 @@ class Api:
         if action == "probe_repair_go":
             # kind both → полная перекачка, video/audio →
             # докачка недостающего потока. Отказ в диалоге = вызова нет.
-            if not self._probe_repair_available(task):
-                return {"ok": False, "error": "probe not repairable"}
+            refusal = self._repair_refusal_code(task, kind)
+            if refusal:
+                return {"ok": False, "code": refusal}
             mode = task.probe_repair_kind
-            if kind != mode:
-                return {"ok": False, "error": "probe repair kind changed"}
             if mode == "both":
-                return {"ok": bool(engine.re_download_task(video_id, auto_start=True))}
-            return {"ok": bool(engine.repair_task(video_id, mode))}
+                if not engine.re_download_task(video_id, auto_start=True):
+                    return {"ok": False, "code": "repair_start_failed"}
+                return {"ok": True}
+            if not engine.repair_task(video_id, mode):
+                return {"ok": False, "code": "repair_start_failed"}
+            return {"ok": True}
         if action == "vot_subtitles":
             return self.download_subtitles_vot(video_id)
         if action == "download_subtitles":
@@ -3424,6 +3472,10 @@ class Api:
                     and bool(getattr(task, "file_path", ""))
                     and kind in ("video", "audio", "both"))
                 task.probe_repair_kind = kind
+                task.probe_file_identity = {
+                    "path": token["path"], "size": token["size"],
+                    "mtime_ns": token["mtime_ns"],
+                }
                 bridge._probe_token = {}
                 engine.save_state()
             bridge._push_snapshot(force=True)
@@ -3674,9 +3726,21 @@ class Bridge:
                     source.probe_state = ""
                     source.probe_text = ""
                     source.probe_repairable = False
+                    source.repair_feedback_code = ""
             self._engine.save_state()
             self._push_snapshot(force=True)
             return
+        if status == "error" and (str(vid).endswith("::repair")
+                or getattr(task, "repair_source_id", "")):
+            source_id = (getattr(task, "repair_source_id", "")
+                         or str(vid)[:-len("::repair")])
+            with self._engine._lock:
+                source = self._engine.tasks.get(source_id)
+                if source is not None:
+                    source.repair_feedback_code = "repair_failed"
+            if source is not None:
+                self._engine.save_state()
+                self._push_snapshot(force=True)
         import i18n
         tr = i18n.tr
         if status == "completed":

@@ -73,7 +73,26 @@ var Api = (function () {
     window.addEventListener('pywebviewready', tryReady);
   }
 
-  var exports = { call: call };
+  var installInFlight = false;
+  var installAccepted = false;
+
+  function updatesInstallOnce() {
+    if (installAccepted || installInFlight) {
+      return Promise.resolve({ ok: false, duplicate: true });
+    }
+    installInFlight = true;
+    return Promise.resolve().then(function () { return exports.updates_install(); })
+      .then(function (res) {
+        installInFlight = false;
+        if (res && res.ok) installAccepted = true;
+        return res;
+      }, function (err) {
+        installInFlight = false;
+        throw err;
+      });
+  }
+
+  var exports = { call: call, updates_install_once: updatesInstallOnce };
   METHODS.forEach(function (m) {
     exports[m] = function () { return call.apply(null, [m].concat(Array.prototype.slice.call(arguments))); };
   });

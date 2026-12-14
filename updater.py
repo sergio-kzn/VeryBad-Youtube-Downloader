@@ -13,7 +13,9 @@ import sys
 import threading
 import time
 import zipfile
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import app_paths
 
@@ -23,11 +25,16 @@ logger = logging.getLogger(__name__)
 GITHUB_REPO = "sergio-kzn/VeryBad-Youtube-Downloader"
 _RELEASES_LATEST = "https://api.github.com/repos/{}/releases/latest".format(
     GITHUB_REPO)
+_RELEASES_PAGE = "https://github.com/{}/releases/latest".format(GITHUB_REPO)
 # Ассет сборки Windows: имя задаёт release.yml (ffmpeg-source исключаем).
 _ASSET_RE = re.compile(
     r"^VeryBadYoutubeDownloader-v\d+\.\d+\.\d+-windows-x64\.zip$")
 CHECK_TIMEOUT = 10          # сек, API-запрос
 CHECK_THROTTLE = 3600       # автопроверка при запуске не чаще раза в час
+
+# Хосты, на которые может вести загрузка ассета после редиректов:
+# сам github.com и его CDN релизных ассетов. Всё остальное — подмена.
+_ALLOWED_ASSET_HOSTS = {"github.com", "objects.githubusercontent.com"}
 
 _update_lock = threading.Lock()
 _state = {
@@ -36,6 +43,7 @@ _state = {
     "current": "",
     "latest": "",
     "error": "",
+    "release_notes": "",
 }
 
 
@@ -57,7 +65,8 @@ def state() -> dict:
     manifest = staged_manifest()
     snapshot["staged"] = bool(manifest)
     if manifest:
-        snapshot["status"] = "staged"
+        if snapshot.get("status") != "installing":
+            snapshot["status"] = "staged"
         snapshot["latest"] = manifest["version"]
     return snapshot
 
@@ -72,12 +81,37 @@ def compare_versions(a: str, b: str) -> int:
     return (pa > pb) - (pa < pb)
 
 
+def _trusted_release_asset_url(url: str, tag: str, filename: str) -> str:
+    """Разрешить только доверенный URL ассета релиза.
+
+    Ровно https://github.com/<repo>/releases/download/<tag>/<filename>:
+    чужой хост, другой путь/тег или имя файла означают подмену ответа API
+    (актуально при use_proxy через недоверенный прокси) — Integrity хэша
+    не спасает, если подменён и сам .sha256.
+    """
+    expected = "https://github.com/{}/releases/download/{}/{}".format(
+        GITHUB_REPO, tag, filename)
+    if str(url or "") != expected:
+        raise ValueError("недоверенный URL ассета: {!r}".format(url))
+    return expected
+
+
+def _assert_trusted_download_url(url: str) -> None:
+    """Финальный URL после редиректов остаётся https и на доверенном хосте."""
+    parts = urlsplit(str(url or ""))
+    if parts.scheme != "https" or (parts.hostname or "").lower() \
+            not in _ALLOWED_ASSET_HOSTS:
+        raise ValueError(
+            "редирект увёл загрузку на недоверенный адрес: {!r}".format(url))
+
+
 def parse_release(payload: dict) -> dict:
     """Из JSON releases/latest: тег, версия и URL ассетов сборки Windows.
 
     Возвращает {tag, version, zip_url, sha256_url}; релиза сборки нет —
     ValueError (включая случай, когда zip есть, а .sha256 рядом нет:
     апдейтер не ставит исполняемый код без проверки целостности).
+    URL каждого ассета проверяется на доверенный путь этого релиза.
     """
     if not isinstance(payload, dict) or not payload.get("tag_name"):
         raise ValueError("release payload без tag_name")
@@ -94,16 +128,76 @@ def parse_release(payload: dict) -> dict:
         if not url:
             continue
         if _ASSET_RE.fullmatch(name):
-            zip_name, zip_url = name, url
+            zip_name = name
+            zip_url = _trusted_release_asset_url(url, tag, name)
     if not zip_name:
         raise ValueError("в релизе {} нет ассета сборки Windows".format(tag))
     for asset in assets:
         if str(asset.get("name") or "") == zip_name + ".sha256":
-            sha_url = str(asset.get("browser_download_url") or "")
+            sha_url = _trusted_release_asset_url(
+                str(asset.get("browser_download_url") or ""),
+                tag, zip_name + ".sha256")
     if not sha_url:
         raise ValueError("в релизе {} нет .sha256 для zip".format(tag))
     return {"tag": tag, "version": version,
-            "zip_url": zip_url, "sha256_url": sha_url}
+            "zip_url": zip_url, "sha256_url": sha_url,
+            "release_notes": str(payload.get("body") or "")}
+
+
+class _ReleaseNotesParser(HTMLParser):
+    """Текст release-body с учётом вложенности: блоки → переносы строк."""
+
+    _BLOCK_TAGS = {"br", "p", "li", "div", "tr",
+                   "h1", "h2", "h3", "h4", "h5", "h6"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.depth = 0      # 0 — вне release-body, иначе текущая глубина div
+        self.chunks = []
+
+    def handle_starttag(self, tag, attrs):
+        if self.depth:
+            if tag == "div":
+                self.depth += 1
+            if tag in self._BLOCK_TAGS:
+                self.chunks.append("\n")
+            return
+        # Начало блока заметок (GitHub: <div data-testid="release-body">).
+        if tag == "div" and ("data-testid", "release-body") in attrs:
+            self.depth = 1
+
+    def handle_startendtag(self, tag, attrs):
+        if self.depth and tag in self._BLOCK_TAGS:
+            self.chunks.append("\n")
+
+    def handle_endtag(self, tag):
+        if not self.depth:
+            return
+        if tag == "div":
+            self.depth -= 1
+        elif tag in self._BLOCK_TAGS:
+            self.chunks.append("\n")
+
+    def handle_data(self, data):
+        if self.depth:
+            self.chunks.append(data)
+
+
+def _release_notes_from_html(content: str) -> str:
+    """Извлечь читаемый текст заметок; UI всё равно выводит его как text.
+
+    HTMLParser, а не regex: внутри release-body есть вложенные <div>
+    (markdown-alert и т.п.), и матч до первого </div> обрезал заметки.
+    """
+    parser = _ReleaseNotesParser()
+    try:
+        parser.feed(str(content or ""))
+        parser.close()
+    except Exception:
+        return ""
+    text = "".join(parser.chunks)
+    lines = [re.sub(r"[ \t]+", " ", line).strip() for line in text.split("\n")]
+    return "\n".join(line for line in lines if line).strip()
 
 
 def check_release(config, *, manual: bool = True) -> dict:
@@ -116,8 +210,10 @@ def check_release(config, *, manual: bool = True) -> dict:
     current = version.__version__
     _set_state(status="checking", error="", current=current, available=False)
     try:
+        use_proxy = bool(config.get("updates.use_proxy", True))
         resp = config.request(
             "GET", _RELEASES_LATEST, timeout=CHECK_TIMEOUT,
+            use_proxy=use_proxy,
             headers={"Accept": "application/vnd.github+json",
                      "User-Agent": "VeryBadYoutubeDownloader-updater"})
         if resp.status_code == 404:
@@ -126,8 +222,29 @@ def check_release(config, *, manual: bool = True) -> dict:
             result = state()
             _remember_check(config)
             return result
-        resp.raise_for_status()
-        info = parse_release(resp.json())
+        if resp.status_code == 403 and "rate limit" in str(getattr(resp, "text", "")).lower():
+            # GitHub latest-release redirect is public and does not spend REST quota.
+            page = config.request("GET", _RELEASES_PAGE, timeout=CHECK_TIMEOUT,
+                                  use_proxy=bool(config.get("updates.use_proxy", True)),
+                                  allow_redirects=True,
+                                  headers={"User-Agent": "VeryBadYoutubeDownloader-updater"})
+            page.raise_for_status()
+            final_url = str(getattr(page, "url", "") or "")
+            match = re.fullmatch(r"https://github\.com/" +
+                                 re.escape(GITHUB_REPO) + r"/releases/tag/(v\d+\.\d+\.\d+)/?", final_url)
+            if not match:
+                raise ValueError("GitHub ограничил API; не удалось определить версию по странице релиза")
+            tag = match.group(1)
+            version = tag[1:]
+            filename = "VeryBadYoutubeDownloader-{}-windows-x64.zip".format(tag)
+            base = "https://github.com/{}/releases/download/{}/".format(GITHUB_REPO, tag)
+            info = {"tag": tag, "version": version,
+                    "zip_url": base + filename,
+                    "sha256_url": base + filename + ".sha256",
+                    "release_notes": _release_notes_from_html(getattr(page, "text", ""))}
+        else:
+            resp.raise_for_status()
+            info = parse_release(resp.json())
     except Exception as exc:
         logger.warning("Проверка обновлений не удалась: %s", exc)
         _set_state(status="error", error=str(exc))
@@ -142,6 +259,7 @@ def check_release(config, *, manual: bool = True) -> dict:
     _set_state(status="staged" if staged_manifest() else "idle",
                available=newer, latest=info["version"],
                zip_url=info["zip_url"], sha256_url=info["sha256_url"],
+               release_notes=info.get("release_notes", ""),
                error="")
     result = state()
     _remember_check(config)
@@ -194,13 +312,31 @@ def download_and_stage(config, zip_url: str, sha256_url: str) -> dict:
         sha256_url = info.get("sha256_url") or sha256_url
         if not zip_url or not sha256_url:
             raise ValueError("нет ссылок на ассеты релиза")
+        _set_state(status="downloading", available=True,
+                   latest=info.get("latest") or info.get("version", ""))
 
         base = updates_dir()
         base.mkdir(parents=True, exist_ok=True)
-        zip_name = zip_url.rsplit("/", 1)[-1]
+        # Имя zip строим из проверенной версии, а не из сегмента URL:
+        # валидация ниже допускает только доверенный путь этого релиза
+        # (github.com/<repo>/releases/download/v<version>/<имя>), так что
+        # ни '..'-escape, ни чужой файл в data/updates не пройдут.
+        release_version = str(info.get("latest") or info.get("version") or "")
+        if not re.fullmatch(r"\d+\.\d+\.\d+", release_version):
+            raise ValueError(
+                "некорректная версия релиза: {!r}".format(release_version))
+        zip_name = "VeryBadYoutubeDownloader-v{}-windows-x64.zip".format(
+            release_version)
+        zip_url = _trusted_release_asset_url(
+            zip_url, "v" + release_version, zip_name)
+        sha256_url = _trusted_release_asset_url(
+            sha256_url, "v" + release_version, zip_name + ".sha256")
 
-        resp = config.request("GET", sha256_url, timeout=CHECK_TIMEOUT)
+        resp = config.request("GET", sha256_url, timeout=CHECK_TIMEOUT,
+                              use_proxy=bool(config.get("updates.use_proxy", True)))
         resp.raise_for_status()
+        _assert_trusted_download_url(
+            str(getattr(resp, "url", "") or sha256_url))
         expected = _read_sha256_file(resp.text, zip_name)
 
         zip_path = base / zip_name
@@ -232,10 +368,17 @@ def download_and_stage(config, zip_url: str, sha256_url: str) -> dict:
 
 
 def _download_file(config, url: str, dest: Path) -> None:
-    """Потоковая загрузка в temp рядом с целью, затем атомарный replace."""
+    """Потоковая загрузка в temp рядом с целью, затем атомарный replace.
+
+    URL перед вызовом уже проверен на доверенный путь релиза; здесь
+    проверяем ФИНАЛЬНЫЙ адрес после редиректов — он не должен увести
+    zip на сторонний хост.
+    """
     tmp = dest.with_name(dest.name + ".part")
-    resp = config.request("GET", url, timeout=CHECK_TIMEOUT, stream=True)
+    resp = config.request("GET", url, timeout=CHECK_TIMEOUT, stream=True,
+                          use_proxy=bool(config.get("updates.use_proxy", True)))
     resp.raise_for_status()
+    _assert_trusted_download_url(str(getattr(resp, "url", "") or url))
     try:
         with open(tmp, "wb") as fh:
             for chunk in resp.iter_content(chunk_size=256 * 1024):
@@ -383,19 +526,21 @@ def handoff() -> bool:
            "-AppPid", str(os.getpid()),
            "-Version", str(manifest["version"])]
     try:
-        subprocess.Popen(
-            cmd, creationflags=flags or 0, cwd=str(base),
-            stdout=open(log_path, "ab"), stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL, close_fds=True)
+        with open(log_path, "ab", buffering=0) as log_file:
+            subprocess.Popen(
+                cmd, creationflags=flags or 0, cwd=str(base),
+                stdout=log_file, stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL, close_fds=True)
     except OSError as exc:
         # Breakaway может запретить job-объект — повтор без него.
         if sys.platform == "win32":
             flags &= ~subprocess.CREATE_BREAKAWAY_FROM_JOB
             try:
-                subprocess.Popen(
-                    cmd, creationflags=flags, cwd=str(base),
-                    stdout=open(log_path, "ab"), stderr=subprocess.STDOUT,
-                    stdin=subprocess.DEVNULL, close_fds=True)
+                with open(log_path, "ab", buffering=0) as log_file:
+                    subprocess.Popen(
+                        cmd, creationflags=flags, cwd=str(base),
+                        stdout=log_file, stderr=subprocess.STDOUT,
+                        stdin=subprocess.DEVNULL, close_fds=True)
             except OSError as exc2:
                 logger.error("handoff: запуск апдейтера не удался: %s", exc2)
                 return False
@@ -403,6 +548,7 @@ def handoff() -> bool:
             logger.error("handoff: запуск апдейтера не удался: %s", exc)
             return False
     logger.info("handoff: апдейтер запущен (версия %s)", manifest["version"])
+    _set_state(status="installing", error="", latest=manifest["version"])
     return True
 
 

@@ -632,6 +632,8 @@ var Table = (function () {
     } else if (t.mark_cancelled) {
       pLine(td, I18n.t('Отметка отменена'), 'pDim');
     }
+    if (t.repair_feedback_code === 'repair_failed')
+      pLine(td, I18n.t('Исправление не завершилось. Повторите «Исправить»: задача ремонта сохранена для повтора.'), 'pDim');
     // Результат проверки — под основным прогрессом, как в web-app.
     if (t.probe_state === 'checking') {
       probeLine(td, t.probe_text || I18n.t('Проверяем файл…'));
@@ -645,6 +647,8 @@ var Table = (function () {
         Api.context_action(t.video_id, 'probe_repair').then(function (res) {
           if (res && !res.ok && res.code === 'needs_repair_confirm') {
             Dialogs.showRepairPlan(t.video_id, res);
+          } else if (res && !res.ok) {
+            Dialogs.showRepairError(res.code);
           }
         });
       }));
@@ -895,6 +899,7 @@ var Table = (function () {
         t.attempt_count, t.marking_youtube, t.marking_left, t.marking_stage,
         t.watched_on_youtube, t.watched_account, t.mark_error,
         t.mark_cancelled, t.probe_state, t.probe_text, t.probe_repairable,
+        t.repair_feedback_code,
         t.deletion_queued,
         // Обратный отсчёт (эфир/повтор) должен тикать раз в секунду
         (t.status === 'waiting_live' ||

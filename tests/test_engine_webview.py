@@ -22,7 +22,7 @@ from downloader import (
     build_download_filename, subtitle_language_options,
     resolve_subtitle_language,
 )
-from webapp_bridge import Api
+from webapp_bridge import Api, Bridge, _task_to_dict
 
 
 class IsolatedWebEngineTest(unittest.TestCase):
@@ -55,6 +55,30 @@ class IsolatedWebEngineTest(unittest.TestCase):
         return DownloadTask(video_id,
                             f"https://www.youtube.com/watch?v={video_id}",
                             title, "Channel", 90, "", [], status=status)
+
+    def test_probe_result_is_serialized_with_file_identity(self):
+        task = self.task(status="completed")
+        file_path = self.root / "probe.mp4"
+        file_path.write_bytes(b"fixture")
+        stat = file_path.stat()
+        task.file_path = str(file_path)
+        task.probe_state = "error"
+        task.probe_text = "video damaged"
+        task.probe_repairable = True
+        task.probe_repair_kind = "video"
+        task.probe_file_identity = {"path": str(file_path), "size": stat.st_size,
+                                    "mtime_ns": stat.st_mtime_ns}
+        engine = DownloadEngine(self.config)
+        engine.tasks[task.video_id] = task
+        engine.save_state()
+        saved = DownloadStateStore(app_paths.STATE_PATH).load()[0]
+        self.assertEqual(saved["probe_state"], "error")
+        self.assertEqual(saved["probe_file_identity"]["mtime_ns"], stat.st_mtime_ns)
+        restored = DownloadEngine(self.config)
+        with patch.object(restored, "start_worker"):
+            restored.restore_state()
+        self.assertEqual(restored.tasks[task.video_id].probe_state, "error")
+        self.assertTrue(restored.tasks[task.video_id].probe_repairable)
 
     def test_engine_events_use_callback_listeners(self):
         engine = DownloadEngine(self.config)
@@ -300,6 +324,115 @@ class IsolatedWebEngineTest(unittest.TestCase):
             legacy_directory=legacy), 5)
         self.assertTrue(all(not path.exists() for path in abandoned))
         self.assertTrue(all(path.exists() for path in keep))
+
+    def test_failed_repair_is_requeued_using_same_task(self):
+        engine = DownloadEngine(self.config)
+        source = self.task(status="completed")
+        source_path = self.root / "source.mp4"
+        source_path.write_bytes(b"source")
+        source.file_path = str(source_path)
+        source.repair_feedback_code = "repair_failed"
+        engine.tasks[source.video_id] = source
+        key = source.video_id + "::repair"
+        donor = self.task(video_id=key, status="error")
+        donor.download_base = "repair-base"
+        donor.download_directory = str(self.root / "videos")
+        repair_part = self.root / "videos" / "repair-base.f137.mp4.part"
+        repair_part.parent.mkdir(parents=True, exist_ok=True)
+        repair_part.write_bytes(b"repair-partial")
+        donor.error_message = "previous failure"
+        engine.tasks[key] = donor
+        with patch.object(engine, "start_worker"):
+            self.assertTrue(engine.repair_task(source.video_id, "video"))
+        self.assertIs(engine.tasks[key], donor)
+        self.assertEqual(donor.status, "pending")
+        self.assertTrue(donor.queued)
+        self.assertEqual(donor.download_base, "repair-base")
+        self.assertEqual(source.repair_feedback_code, "")
+        repair_downloader = Downloader(donor, self.config, None)
+        options = repair_downloader._get_ydl_opts("auto")
+        self.assertTrue(options.get("continuedl"))
+        self.assertIn("bestvideo", options["format"])
+        self.assertNotIn("bestaudio", options["format"])
+        self.assertNotIn("download_archive", options)
+        self.assertEqual(repair_part.read_bytes(), b"repair-partial")
+
+    def test_delete_files_preserves_task_and_archive_when_target_missing(self):
+        engine = DownloadEngine(self.config)
+        task = self.task(status="completed")
+        task.file_path = str(self.root / "missing.mp4")
+        engine.tasks[task.video_id] = task
+        api = Api(SimpleNamespace(_engine=engine))
+        with patch.object(engine, "remove_archive_entry") as remove_archive:
+            result = api._delete_files([task.video_id])
+        self.assertFalse(result["ok"])
+        self.assertIn(task.video_id, engine.tasks)
+        remove_archive.assert_not_called()
+
+    def test_probe_repair_refusal_returns_stable_actionable_code(self):
+        task = self.task(status="completed")
+        task.file_path = str(self.root / "missing.mp4")
+        task.probe_state = "error"
+        task.probe_repairable = True
+        task.probe_repair_kind = "video"
+        engine = SimpleNamespace(
+            _lock=threading.RLock(), tasks={task.video_id: task},
+            config=SimpleNamespace(get=lambda _key, default=None: default),
+            repair_task=Mock(return_value=True),
+            re_download_task=Mock(return_value=True),
+        )
+        api = Api(SimpleNamespace(_engine=engine))
+        result = api.context_action(task.video_id, "probe_repair_go", kind="video")
+        self.assertEqual(result, {"ok": False, "code": "repair_source_missing"})
+        engine.repair_task.assert_not_called()
+
+    def test_background_repair_error_is_copied_to_source_snapshot(self):
+        source = self.task(status="completed")
+        service = self.task(video_id=source.video_id + "::repair", status="error")
+        service.repair_source_id = source.video_id
+        engine = SimpleNamespace(
+            _lock=threading.RLock(), tasks={source.video_id: source,
+                                            service.video_id: service},
+            save_state=Mock(),
+        )
+        bridge = SimpleNamespace(
+            _engine=engine, _push_snapshot=Mock(),
+            _notifications=SimpleNamespace(notify=Mock()),
+        )
+        Bridge._on_task_completed(bridge, "task_completed",
+                                  {"video_id": service.video_id, "status": "error"})
+        self.assertEqual(source.repair_feedback_code, "repair_failed")
+        self.assertEqual(_task_to_dict(source)["repair_feedback_code"], "repair_failed")
+        bridge._push_snapshot.assert_called_once_with(force=True)
+
+    def test_repair_feedback_survives_state_round_trip(self):
+        task = self.task(status="completed")
+        file_path = self.root / "completed.mp4"
+        file_path.write_bytes(b"fixture")
+        task.file_path = str(file_path)
+        task.repair_feedback_code = "repair_failed"
+        engine = DownloadEngine(self.config)
+        engine.tasks[task.video_id] = task
+        engine.save_state()
+        saved = DownloadStateStore(app_paths.STATE_PATH).load()[0]
+        self.assertEqual(saved["repair_feedback_code"], "repair_failed")
+        restored = DownloadEngine(self.config)
+        with patch.object(restored, "start_worker"):
+            restored.restore_state()
+        self.assertEqual(restored.tasks[task.video_id].repair_feedback_code,
+                         "repair_failed")
+
+    def test_repair_feedback_has_visible_localized_table_and_card_renderers(self):
+        root = Path(__file__).parents[1]
+        table = (root / "webapp/js/table.js").read_text(encoding="utf-8")
+        cards = (root / "webapp/js/cards.js").read_text(encoding="utf-8")
+        locales = json.loads((root / "locales/en.json").read_text(encoding="utf-8"))
+        message = "Исправление не завершилось. Повторите «Исправить»: задача ремонта сохранена для повтора."
+        self.assertIn("t.repair_feedback_code === 'repair_failed'", table)
+        self.assertIn("task.repair_feedback_code === 'repair_failed'", cards)
+        self.assertIn(message, table)
+        self.assertIn(message, cards)
+        self.assertIn(message, locales)
 
     def test_probe_repair_menu_and_execution_require_current_repairable_file(self):
         task = self.task(status="completed")

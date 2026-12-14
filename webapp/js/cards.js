@@ -306,7 +306,7 @@ var Cards = (function () {
       task.speed, task.eta_seconds, task.error_message, task.last_error, task.title,
       task.author, task.subscriber_count, task.channel_avatar_url,
       task.channel_url, task.thumbnail, task.probe_state, task.probe_text,
-      task.probe_repairable, task.file_missing,
+      task.probe_repairable, task.repair_feedback_code, task.file_missing,
       task.marking_youtube, task.marking_left, task.marking_stage,
       task.mark_error, task.mark_cancelled,
       task.watched_on_youtube, task.deletion_queued, task.audio_only,
@@ -411,6 +411,8 @@ var Cards = (function () {
     if (extra) parts.push(extra);
     var errorText = task.error_message || task.last_error || '';
     if (errorText) parts.push(errorText);
+    if (task.repair_feedback_code === 'repair_failed')
+      parts.push(I18n.t('Исправление не завершилось. Повторите «Исправить»: задача ремонта сохранена для повтора.'));
     // Строки отметки просмотра — под основным прогрессом (правило UI)
     if (task.marking_youtube) {
       var left = parseInt(task.marking_left, 10) || 0;

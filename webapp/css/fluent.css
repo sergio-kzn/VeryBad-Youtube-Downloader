@@ -274,13 +274,17 @@ body.downloadsPaused #pauseBanner { display: flex; }
 
 /* --- Кнопка версии в статус-баре --- */
 .versionBtn .versionText { white-space: nowrap; font-size: 12px; opacity: .9; }
-.versionBtn .icon.hidden { display: none; }
+.versionBtn .icon.hidden, .updateActionBtn .icon.hidden { display: none; }
 .versionBtn.updateReady { color: var(--accent); }
+.versionBtn.updateError { color: var(--warning); }
 .versionBtn.checking .versionText { opacity: .6; }
 #statsLabel + .versionBtn { margin-left: 2px; }
 
 /* Строка обновлений в «О программе» */
-.aboutUpdateRow { display: flex; gap: 8px; align-items: center; }
+.aboutUpdateRow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.updateNotes { flex: 1 1 100%; text-align: left; color: var(--text); }
+.updateNotes summary { cursor: pointer; color: var(--accent); }
+.updateNotes .dialogLog { max-height: 180px; }
 .aboutUpdateStatus { color: var(--text-muted, var(--text)); }
 
 /* --- Кнопка вставки со стрелкой --- */
@@ -986,6 +990,9 @@ input, textarea, select, .descriptionText { user-select: text; -webkit-user-sele
   font-size: 12px;
 }
 .dialogBtn:hover { background: var(--card-hover); }
+.updateActionBtn { min-width: 250px; min-height: 30px; white-space: nowrap; flex: 0 0 250px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.updateActionBtn .icon { width: 16px; height: 16px; flex: 0 0 16px; }
+.updateActionLabel { white-space: nowrap; }
 /* Вертикальный список кнопок-вариантов (качество / аудио / субтитры) */
 .templatePalette {
   display: flex;
@@ -1073,6 +1080,9 @@ input, textarea, select, .descriptionText { user-select: text; -webkit-user-sele
   display: flex; align-items: center; gap: 10px; font-size: 12px;
   color: var(--text); min-height: 28px;
 }
+.settingsRow:has(.updateNotes) { flex-wrap: wrap; }
+.settingsRow .updateNotes { flex: 1 1 100%; }
+.settingsRow .updateNotes .dialogLog { max-height: 180px; }
 .settingsRow.settingsDisabled { opacity: 0.45; }
 .settingsLabel { flex: 0 0 auto; }
 .settingsSuffix { color: var(--muted); }

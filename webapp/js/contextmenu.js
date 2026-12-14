@@ -96,6 +96,10 @@ var ContextMenu = (function () {
       Dialogs.showRepairPlan(videoId, res);
       return;
     }
+    if (action === 'probe_repair' && !res.ok) {
+      Dialogs.showRepairError(res.code);
+      return;
+    }
     if (!res.ok && res.error === 'global_paused') {
       // Не скрываем отказ запуска отметки при общей паузе.
       Dialogs.information(

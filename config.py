@@ -190,6 +190,8 @@ DEFAULT_CONFIG = {
     # в старые конфиги, миграция схемы не нужна.
     "updates": {
         "mode": "startup",
+        "use_proxy": True,
+        "auto_install": False,
         "last_check": 0,
         "last_seen_version": "",
     },
@@ -474,11 +476,11 @@ class Config:
         """Получить URL прокси для yt-dlp (все режимы). Совместимое имя."""
         return self.get_proxy_url() or ""
 
-    def request(self, method: str, url: str, **kwargs):
+    def request(self, method: str, url: str, *, use_proxy=True, **kwargs):
         import requests
         with requests.Session() as session:
             session.trust_env = False
-            proxy = self.get_proxy_url()
+            proxy = self.get_proxy_url() if use_proxy else None
             if proxy:
                 session.proxies.update(http=proxy, https=proxy)
             return session.request(method, url, **kwargs)

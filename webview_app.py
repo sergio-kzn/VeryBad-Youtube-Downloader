@@ -43,6 +43,7 @@ _tray_icon = None
 _force_quit = False
 _destroy_timer = None
 _update_install_requested = False
+_update_install_lock = threading.Lock()
 
 
 def _has_active_downloads() -> bool:
@@ -168,37 +169,60 @@ def on_closed() -> None:
     if _update_install_requested:
         try:
             import updater
-            updater.handoff()
+            handed_off = updater.handoff()
+            if not handed_off:
+                logging.getLogger("webview_app").error(
+                    "Передача установки обновления не выполнена")
+                updater._set_state(status="error",
+                                   error="Не удалось запустить установщик обновления")
         except Exception as exc:
             logging.getLogger("webview_app").error(
                 "Запуск self_update.ps1 не удался: %s", exc)
+            try:
+                import updater
+                updater._set_state(status="error", error=str(exc))
+            except Exception:
+                pass
 
 
 def _updates_install_api() -> dict:
-    """Подтверждённая установка обновления: выход + handoff апдейтера."""
-    global _update_install_requested, _force_quit
-    if not getattr(sys, "frozen", False):
-        return {"ok": False, "error": "updates_require_installed_build"}
-    if _engine is None:
-        return {"ok": False, "error": "engine_unavailable"}
-    with _engine._lock:
-        if any(getattr(task, "status", None) in
-               ("downloading", "retrying", "fetching")
-               for task in _engine.tasks.values()):
-            return {"ok": False, "error": "busy_downloads"}
-    import updater
-    if not updater.staged_manifest():
-        return {"ok": False, "error": "not_staged"}
-    if _config is not None:
+    """Подтверждённая установка обновления: один выход + handoff."""
+    global _update_install_requested
+    with _update_install_lock:
+        if _update_install_requested:
+            return {"ok": True, "already_requested": True}
+        if not getattr(sys, "frozen", False):
+            return {"ok": False, "error": "updates_require_installed_build"}
+        if _engine is None:
+            return {"ok": False, "error": "engine_unavailable"}
+        with _engine._lock:
+            if any(getattr(task, "status", None) in
+                   ("downloading", "retrying", "fetching")
+                   for task in _engine.tasks.values()):
+                return {"ok": False, "error": "busy_downloads"}
+        import updater
+        if not updater.staged_manifest():
+            return {"ok": False, "error": "not_staged"}
+        if _config is not None:
+            try:
+                import version
+                _config.set("updates.last_seen_version", version.__version__)
+                _config.save()
+            except Exception as exc:
+                logging.getLogger("webview_app").warning(
+                    "Не удалось сохранить текущую версию перед обновлением: %s", exc)
+        updater._set_state(status="installing")
+        _update_install_requested = True
         try:
-            import version
-            _config.set("updates.last_seen_version", version.__version__)
-            _config.save()
+            result = _force_quit_api()
         except Exception as exc:
-            logging.getLogger("webview_app").warning(
-                "Не удалось сохранить текущую версию перед обновлением: %s", exc)
-    _update_install_requested = True
-    return _force_quit_api()
+            _update_install_requested = False
+            updater._set_state(status="staged", error=str(exc))
+            return {"ok": False, "error": "force_quit_failed"}
+        if not result or not result.get("ok"):
+            _update_install_requested = False
+            updater._set_state(status="staged", error="force_quit_failed")
+        return result
 
 
 def _startup_update_check() -> None:
@@ -222,6 +246,16 @@ def _startup_update_check() -> None:
                 logging.getLogger("webview_app").info(
                     "Доступно обновление: %s -> %s",
                     state.get("current"), state.get("latest"))
+                if _config.get("updates.auto_install", False) and getattr(sys, "frozen", False):
+                    staged = updater.download_and_stage(_config, "", "")
+                    if staged.get("staged") or staged.get("status") == "staged":
+                        while _has_active_downloads():
+                            time.sleep(5)
+                        result = _updates_install_api()
+                        if not result or not result.get("ok"):
+                            logging.getLogger("webview_app").warning(
+                                "Автоустановка обновления не удалась: %s",
+                                (result or {}).get("error"))
         except Exception as exc:
             logging.getLogger("webview_app").warning(
                 "Автопроверка обновлений не удалась: %s", exc)

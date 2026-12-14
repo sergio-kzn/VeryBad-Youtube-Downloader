@@ -2068,10 +2068,27 @@ class DownloadEngine:
             key = f"{video_id}::repair"
             existing = self.tasks.get(key)
             if existing is not None:
-                # Ремонт уже идёт/стоял в очереди — не плодим дубликаты.
-                return existing.status in ("pending", "downloading", "retrying")
+                # Active/queued repairs are idempotent. Failed repairs reuse
+                # their output base so yt-dlp can safely continue its own part.
+                if existing.status in ("pending", "downloading", "retrying"):
+                    return True
+                if existing.status not in ("error", "cancelled"):
+                    return False
+                existing.status = "pending"
+                existing.queued = True
+                existing.error_message = ""
+                existing.repair_video_only = mode == "video"
+                existing.repair_audio_only = mode == "audio"
+                existing.repair_source_id = video_id
+                existing.repair_source_path = src_path
+                src.repair_feedback_code = ""
 
-            task = DownloadTask(
+                if mode == "audio":
+                    existing.audio_only_lang = getattr(
+                        src, "audio_only_lang", "") or ""
+                task = existing
+            else:
+                task = DownloadTask(
                 video_id=key,
                 url=src.url,
                 title=src.title,
@@ -2097,6 +2114,8 @@ class DownloadEngine:
             # Связь с исходником: где файл и какую задачу обновлять.
             task.repair_source_path = src_path
             task.repair_source_id = video_id
+            src.repair_feedback_code = ""
+
             task.queued = True
             self.tasks[key] = task
 
@@ -3238,6 +3257,30 @@ class DownloadEngine:
                 task.download_log = [e for e in (data.get("download_log") or [])
                                      if isinstance(e, dict)]
                 task.file_path = saved_file_path
+                identity = data.get("probe_file_identity")
+                if saved_status == "completed" and isinstance(identity, dict):
+                    try:
+                        current = Path(saved_file_path).stat()
+                        identity_matches = (
+                            identity.get("path") == saved_file_path
+                            and identity.get("size") == current.st_size
+                            and identity.get("mtime_ns") == current.st_mtime_ns)
+                    except (OSError, TypeError, ValueError):
+                        identity_matches = False
+                    if identity_matches:
+                        task.probe_state = data.get("probe_state", "")
+                        if task.probe_state == "checking":
+                            task.probe_state = ""
+                        task.probe_text = data.get("probe_text", "") or ""
+                        task.probe_repairable = bool(data.get("probe_repairable"))
+                        task.probe_repair_kind = data.get("probe_repair_kind", "") or ""
+                        task.probe_file_identity = identity
+                    else:
+                        task.probe_state = ""
+                        task.probe_text = ""
+                        task.probe_repairable = False
+                        task.probe_repair_kind = ""
+                        task.probe_file_identity = None
                 task.download_base = data.get("download_base") or ""
                 task.download_directory = data.get("download_directory") or ""
                 task.filename_date = data.get("filename_date") or task.filename_date
@@ -3246,6 +3289,8 @@ class DownloadEngine:
                 task.repair_audio_only = bool(data.get("repair_audio_only"))
                 task.repair_source_id = data.get("repair_source_id") or ""
                 task.repair_source_path = data.get("repair_source_path") or ""
+                task.repair_feedback_code = data.get("repair_feedback_code", "") or ""
+
                 task.copy_of = data.get("copy_of") or ""
                 if video_id.endswith("::repair") and (
                         not task.repair_source_id or saved_status == "completed"):
@@ -3453,6 +3498,9 @@ class Downloader:
             # обрывов загрузки не восстановить по логам приложения.
             'logger': _YdlLogger(),
             'noplaylist': True,
+            # Repair retries keep one stable repair-owned base; explicitly
+            # allow yt-dlp to continue that task's own stream .part.
+            'continuedl': True,
             'download_archive': str(self._archive_file),
             'ignoreerrors': False,
             # JavaScript runtime для извлечения подписей YouTube (n/player.js)
