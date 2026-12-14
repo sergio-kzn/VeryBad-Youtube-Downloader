@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Экскиз: Состояние ошибки — Сокращённый вид</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #1e1e1e;
+    color: #d4d4d4;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-size: 13px;
+    display: flex;
+    justify-content: center;
+    padding: 40px;
+  }
+  .sketch-title {
+    color: #888;
+    font-size: 14px;
+    margin-bottom: 16px;
+    text-align: center;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+  .sketch-container {
+    background: #252526;
+    border: 1px solid #3c3c3c;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .sketch-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .sketch-table th, .sketch-table td {
+    padding: 8px;
+    text-align: left;
+    border-bottom: 1px solid #3c3c3c;
+  }
+  .sketch-table th {
+    background: #252526;
+    color: #d4d4d4;
+    font-weight: normal;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    border-bottom: 1px solid #3c3c3c;
+  }
+  .sketch-table tr:last-child td { border-bottom: none; }
+  .col-preview { width: 80px; }
+  .col-title { }
+  .col-author { width: 120px; }
+  .col-duration { width: 80px; }
+  .col-quality { width: 100px; }
+  .col-status { width: 200px; }
+  .col-progress { width: 100px; }
+  .preview-cell {
+    width: 80px;
+    height: 45px;
+    background: #3c3c3c;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #666;
+    font-size: 20px;
+  }
+  .error-cell {
+    background: rgba(229, 83, 83, 0.1);
+    border-left: 3px solid #e55;
+    padding: 8px 12px;
+    font-size: 12px;
+    color: #e55;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 180px;
+  }
+  .progress-bar {
+    width: 100%;
+    height: 6px;
+    background: #3c3c3c;
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    background: #e55;
+    border-radius: 3px;
+  }
+  .badge {
+    display: inline-block;
+    background: #e55;
+    color: white;
+    padding: 2px 8px;
+    border-radius: 3px;
+    font-size: 11px;
+    font-weight: bold;
+  }
+</style>
+</head>
+<body>
+  <div class="sketch-title">Сокращённый вид — Ошибка</div>
+  <div class="sketch-container">
+    <table class="sketch-table">
+      <tr>
+        <th>Название</th>
+        <th>Статус</th>
+        <th>Действия</th>
+        <th>Прогресс</th>
+      </tr>
+      <tr>
+        <td style="font-weight: bold; color: #e0e0e0;">Ошибка загрузки видео</td>
+        <td>
+          <div class="error-cell">
+            ⚠️ Ошибка: нет подключения к интернету
+          </div>
+        </td>
+        <td>
+          <button class="btn btn-retry" style="background:#e55;color:#fff;border:none;border-radius:4px;padding:5px 10px;font-size:12px;cursor:pointer;">🔄 Повторить</button>
+        </td>
+        <td>
+          <span class="badge">Ошибка</span>
+        </td>
+      </tr>
+    </table>
+  </div>
+</body>
+</html>

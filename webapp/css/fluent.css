@@ -1,0 +1,1149 @@
+:root[data-theme="dark"] {
+  --statusbar-height: 28px;
+  --bg: #1e1e1e;
+  --panel: #252526;
+  --input: #2d2d2d;
+  --border: #3c3c3c;
+  --text: #d4d4d4;
+  --title: #f1f1f1;
+  --muted: #aaaaaa;
+  --hint: #888888;
+  --dim: #717171;
+  --placeholder: #555555;
+  --accent: #007acc;
+  --accent-hover: #005a9e;
+  --selection: #264f78;
+  --alt-row: #252526;
+  --link: #58a6ff;
+  --error-strong: #c0392b;
+  --error-text: #e55555;
+  --success: #57ab5a;
+  --ok: #57ab5a;
+  --danger: #c0392b;
+  --warning: #ffb74d;
+  --card-hover: #2a2a2a;
+  --radius: 4px;
+  --radius-lg: 6px;
+}
+:root[data-theme="light"] {
+  --statusbar-height: 28px;
+  --bg: #eef0f2;
+  --panel: #e6e9ec;
+  --input: #f8f9fa;
+  --border: #c8ced5;
+  --text: #24292f;
+  --title: #1f2328;
+  --muted: #57606a;
+  --hint: #6e7781;
+  --dim: #8c959f;
+  --placeholder: #8c959f;
+  --accent: #007acc;
+  --accent-hover: #005a9e;
+  --selection: #c5ddf5;
+  --alt-row: #f4f5f7;
+  --link: #0969da;
+  --error-strong: #b3261e;
+  --error-text: #c0392b;
+  --success: #1a7f37;
+  --ok: #1a7f37;
+  --danger: #b3261e;
+  --warning: #ffb74d;
+  --card-hover: #e0e4e8;
+  --radius: 4px;
+  --radius-lg: 6px;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; height: 100%; }
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 13px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.fluentToolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.appTitle { margin: 0; font-size: 16px; color: var(--title); }
+.toolbarSpacer { flex: 1; }
+.fluentSelect {
+  background: var(--input);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 4px 6px;
+}
+.fluentIconButton {
+  background: transparent;
+  color: var(--text);
+  border: none;
+  border-radius: 4px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.fluentIconButton:hover { background: var(--card-hover); }
+.fluentIconButton:active,
+.fluentIconButton[aria-pressed="true"],
+.fluentIconButton.active { background: var(--selection); }
+.fluentIconButton:disabled,
+.fluentIconButton:disabled:hover,
+.fluentIconButton:disabled:active {
+  color: var(--dim);
+  cursor: default;
+  background: transparent;
+}
+.pasteMainButton {
+  background: var(--accent);
+  color: #ffffff;
+  border: none;
+  border-radius: var(--radius);
+  padding: 6px 12px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.pasteMainButton:hover { background: var(--accent-hover); }
+
+.taskFilterBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.filterTabs { display: flex; gap: 4px; }
+.filterTab {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.filterTab.active {
+  background: var(--selection);
+  color: var(--title);
+}
+.taskSearchInput {
+  flex: 1;
+  background: var(--input);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 4px 8px;
+}
+
+.taskList { padding: 8px; overflow: auto; flex: 1 1 auto; min-height: 0; height: auto; }
+#pauseBanner {
+  display: none;
+  min-height: 32px;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 12px;
+  text-align: center;
+  background: var(--panel);
+  color: var(--text);
+  border-block: 1px solid #b78a35;
+  font-weight: 600;
+}
+body.downloadsPaused #pauseBanner { display: flex; }
+.statusBar.globalPaused { border-top-color: rgba(255, 255, 255, 0.24); }
+.taskCard {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 8px 10px;
+  margin-bottom: 6px;
+}
+.taskCard:hover { background: var(--card-hover); }
+
+.statusBar {
+  position: static;
+  flex: 0 0 auto;
+  padding: 4px 12px;
+  font-size: 11px;
+  color: #ffffff;
+  background: #007acc;
+  border-top: 1px solid rgba(255, 255, 255, 0.24);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--statusbar-height, 28px);
+  box-sizing: border-box;
+}
+.statusBar.globalPaused {
+  color: #e5e7eb;
+  background: #6b7280;
+}
+
+/* Элементы статус-бара приложения */
+.statusBtn {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  color: inherit;
+  cursor: pointer;
+  padding: 5px 6px;
+  margin: -4px 0;
+  display: inline-flex;
+  align-items: center;
+  font: inherit;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.statusBtn:hover { background: rgba(255, 255, 255, 0.14); }
+.statusBtn.active,
+.statusBtn.active:hover {
+  color: inherit;
+  border-color: transparent;
+  background: rgba(255, 255, 255, 0.2);
+}
+.statusText { padding: 0 6px; white-space: nowrap; }
+#statsLabel { margin-left: auto; text-align: right; }
+.statusText.active { color: inherit; }
+.statusBrowser {
+  display: inline-flex;
+  align-items: center;
+  color: inherit;
+}
+.statusBrowser.hidden { display: none; }
+.statusBar.globalPaused .statusBtn:hover { background: rgba(255, 255, 255, 0.12); }
+.connDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 0;
+  padding: 0;
+  background: var(--success);
+  margin-left: 2px;
+  flex: none;
+  cursor: pointer;
+}
+.connDot.offline { background: var(--error-strong); }
+.connDot.checking { animation: connectionPulse 1s ease-in-out infinite; }
+@keyframes connectionPulse { 50% { opacity: .35; } }
+
+.overlay {
+  position: fixed; inset: 0;
+  z-index: 200;
+  background: rgba(0,0,0,0.4);
+  display: flex; align-items: center; justify-content: center;
+}
+.overlay.hidden { display: none; }
+.dialog {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 12px;
+  min-width: 320px;
+}
+.dialogInput {
+  width: 100%;
+  background: var(--input);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px;
+}
+.dialogButtons { display: flex; gap: 8px; margin-top: 8px; justify-content: flex-end; }
+
+/* --- Иконки (инлайн-спрайт Lucide, stroke=currentColor) --- */
+.icon {
+  width: 16px; height: 16px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: 0 0 auto;
+}
+/* Клик всегда таргетит кнопку статуса, а не svg внутри */
+.statusBtn .icon { pointer-events: none; }
+/* Шире горизонтальная хит-зона кнопки общей паузы */
+#pauseAllBtn { padding: 5px 10px; }
+
+/* --- Кнопка версии в статус-баре --- */
+.versionBtn .versionText { white-space: nowrap; font-size: 12px; opacity: .9; }
+.versionBtn .icon.hidden { display: none; }
+.versionBtn.updateReady { color: var(--accent); }
+.versionBtn.checking .versionText { opacity: .6; }
+#statsLabel + .versionBtn { margin-left: 2px; }
+
+/* Строка обновлений в «О программе» */
+.aboutUpdateRow { display: flex; gap: 8px; align-items: center; }
+.aboutUpdateStatus { color: var(--text-muted, var(--text)); }
+
+/* --- Кнопка вставки со стрелкой --- */
+.pasteButtonFrame {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  border-radius: var(--radius);
+  overflow: hidden;
+  position: relative;
+}
+.pasteMainButton {
+  background: var(--accent);
+  color: #ffffff;
+  border: none;
+  border-radius: var(--radius);
+  padding: 6px 12px;
+  cursor: pointer;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+}
+.pasteMainButton:hover { background: var(--accent-hover); }
+.pasteMainButton .icon { width: 18px; height: 18px; }
+.pasteArrowSeparator {
+  width: 1px;
+  height: 34px;
+  background: rgba(255, 255, 255, 0.6);
+  flex: 0 0 auto;
+}
+.pasteArrowButton {
+  background: var(--accent);
+  color: #ffffff;
+  border: none;
+  width: 30px;
+  height: 34px;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.pasteArrowButton:hover { background: var(--accent-hover); }
+.pasteArrowButton .icon { width: 20px; height: 20px; }
+
+.pasteSettingsPopup {
+  position: absolute;
+  top: 42px;
+  left: 0;
+  min-width: 320px;
+  z-index: 50;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+  overflow: hidden;
+}
+.pasteSettingsPopup.hidden { display: none; }
+.pasteOptionRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  padding: 0 12px;
+  cursor: pointer;
+}
+.pasteOptionRow:hover { background: var(--card-hover); }
+.pasteOptionIcon { display: flex; color: var(--text); }
+.pasteOptionLabel { flex: 1; color: var(--text); }
+.pasteMenuSeparator { height: 1px; background: var(--border); }
+
+/* Сброс UA-стилей кнопки: строки меню — это <button>, без сброса
+   они получают светлый фон/рамку/системный шрифт (ломает тёмную тему) */
+button.pasteOptionRow {
+  background: transparent;
+  border: none;
+  font: inherit;
+  color: inherit;
+  width: 100%;
+  text-align: left;
+  padding: 0 12px;
+}
+
+/* Компактный Fluent-профиль меню «Вид» (toolbar.js initViewMenu) */
+.viewMenu {
+  min-width: 240px;
+  padding: 4px 0;
+}
+.viewMenu .pasteOptionRow {
+  height: 32px;
+  font-size: 13px;
+  gap: 10px;
+}
+.viewMenu .pasteOptionIcon .icon { width: 16px; height: 16px; }
+.viewMenu .pasteMenuSeparator { margin: 4px 0; }
+
+/* Меню «Вид» (toolbar.js initViewMenu): отметки и подменю */
+.viewMenuCheck { width: 8px; height: 8px; border-radius: 50%; background: var(--text); display: inline-block; flex: none; }
+.viewMenuArrow { background: none; width: auto; height: auto; border-radius: 0; }
+.viewSubPopup { position: fixed; min-width: 200px; }
+
+/* Строки-кнопки без выделения (меню «…» при пустом выделении) */
+button.pasteOptionRow:disabled { opacity: 0.45; cursor: default; }
+button.pasteOptionRow:disabled:hover { background: transparent; }
+
+:where(button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+button, .filterTab, .pasteOptionRow, .ctxItem, .settingsTab,
+.settingsCheckRow, .fluentToggle, .statusBtn, .connDot, .tableLink,
+.cardActionBtn, .cardRetryLink, .thumbnailGalleryItem, .templateRow,
+.cellPreviewClickable {
+  user-select: none;
+  -webkit-user-select: none;
+}
+input, textarea, select, .descriptionText { user-select: text; -webkit-user-select: text; }
+
+/* Центр уведомлений (колокольчик, toolbar.js renderBellList) */
+.bellPopup { min-width: 320px; max-width: 380px; }
+.bellList { max-height: 320px; overflow-y: auto; }
+.bellEmpty { padding: 20px 12px; text-align: center; color: var(--dim); font-size: 13px; }
+.bellItem {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 8px 12px; border-bottom: 1px solid var(--border);
+}
+.bellItem:last-child { border-bottom: none; }
+.bellItem .pasteOptionIcon { margin-top: 2px; }
+.bellIcon_success { color: var(--ok); }
+.bellIcon_error { color: var(--danger); }
+.bellIcon_warning { color: var(--warning); }
+.bellBody { flex: 1; min-width: 0; }
+.bellTitle { font-size: 13px; color: var(--text); }
+.bellMsg { font-size: 12px; color: var(--dim); white-space: pre-line; word-break: break-word; }
+.bellTime { font-size: 11px; color: var(--dim); flex: none; }
+.bellBadge {
+  position: absolute; top: 3px; right: 3px;
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--accent, #007acc);
+}
+#btnBell { position: relative; }
+
+/* Диалог настройки столбцов: список перетаскиваемых рядов */
+.columnsList { margin-top: 8px; min-width: 320px; }
+.columnsRow {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 4px; border-bottom: 1px solid var(--border);
+  cursor: grab;
+}
+.columnsRow:last-child { border-bottom: none; }
+.columnsLabel { flex: 1; color: var(--text); font-size: 13px; }
+.columnsRow .fluentIconButton { flex: none; }
+.columnsRow .fluentToggle { flex: none; }
+
+/* Тумблер Fluent: трек 36×18, бегунок 14 */
+.fluentToggle {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 36px; height: 18px;
+  border-radius: 9px;
+  background: var(--border);
+  position: relative;
+  cursor: pointer;
+  transition: background 120ms;
+  flex: 0 0 auto;
+}
+.fluentToggle::after {
+  content: "";
+  position: absolute;
+  top: 2px; left: 2px;
+  width: 14px; height: 14px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 120ms;
+}
+.fluentToggle:checked { background: var(--accent); }
+.fluentToggle:checked::after { transform: translateX(18px); }
+
+.toolbarGap { width: 8px; flex: 0 0 auto; }
+.toolbarGapSmall { width: 6px; flex: 0 0 auto; }
+.fluentIconButton { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; }
+.fluentIconButton:disabled { color: var(--dim); cursor: default; background: transparent; }
+.fluentIconButton:disabled:hover { background: transparent; }
+
+/* --- Полоса фильтра --- */
+.filterTab.active { font-weight: 600; }
+.taskSearchInput { max-width: 320px; min-width: 140px; }
+
+/* --- Карточки задач --- */
+.taskList.cardGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 280px);
+  grid-auto-rows: max-content;
+  gap: 12px;
+  padding: 8px;
+  height: auto;
+  align-content: start;
+}
+.taskList.cardGrid > .taskCard {
+  width: 280px;
+  min-height: 250px;
+  min-width: 0;
+  margin: 0;
+  align-self: start;
+  background: var(--panel);
+  border: none;
+  padding: 0;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  cursor: pointer;
+  position: relative;
+}
+.taskCard:hover { background: var(--card-hover); }
+.taskCard.hidden { display: none; }
+.taskCard.selected { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.cardThumb {
+  width: 280px;
+  height: 158px;
+  background: var(--input);
+  position: relative;
+  overflow: hidden;
+  flex: none;
+}
+.cardThumbImg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.cardThumbPlaceholder {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--dim);
+}
+.cardThumbPlaceholder .icon { width: 40px; height: 40px; }
+
+.cardBadges {
+  position: absolute;
+  top: 10px; left: 10px;
+  display: flex;
+  gap: 4px;
+  z-index: 3;
+}
+.cardCorner {
+  position: absolute;
+  right: 10px; bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  z-index: 3;
+}
+.cardDuration {
+  position: absolute;
+  left: 10px; bottom: 10px;
+  z-index: 3;
+}
+.cardPill {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+.cardPill .icon { width: 14px; height: 14px; }
+.cardBadges:empty, .cardCorner:empty { display: none; }
+.badgeAccent { color: var(--accent); }
+.badgeSuccess { color: var(--success); }
+.badgeError { color: var(--error-text); }
+.badgeDim { color: var(--dim); }
+.badgeLight { color: #ffffff; }
+.cardHoverOnly { opacity: 0; transition: opacity 120ms ease; pointer-events: none; }
+.taskCard:hover .cardHoverOnly { opacity: 1; pointer-events: auto; }
+/* Плавающий тултип пилюль превью (cards.js) */
+.cardTip {
+  position: fixed;
+  z-index: 1000;
+  display: none;
+  max-width: 280px;
+  padding: 4px 8px;
+  border-radius: var(--radius);
+  background: rgba(20, 20, 20, 0.92);
+  color: #ffffff;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  pointer-events: none;
+}
+
+/* Анимации только в активных состояниях: idle-карточка без animation */
+.anim-spin .icon { animation: cardSpin 1500ms linear infinite; }
+.anim-pulse .icon { animation: cardPulse 1200ms ease-in-out infinite; }
+@keyframes cardSpin { to { transform: rotate(360deg); } }
+@keyframes cardPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+
+.cardLiveDot {
+  display: none;
+  position: absolute;
+  top: 10px; right: 10px;
+  width: 14px; height: 14px;
+  border-radius: 7px;
+  background: #ff0000;
+  animation: cardPulse 700ms ease-in-out infinite;
+  z-index: 3;
+}
+
+.cardOverlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.25);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+  pointer-events: none;
+  z-index: 1;
+}
+.taskCard:hover .cardOverlay { opacity: 1; pointer-events: auto; }
+.cardActionBtn {
+  width: 48px; height: 48px;
+  border-radius: 24px;
+  border: none;
+  background: rgba(255, 255, 255, 0.87);
+  color: #1e1e1e;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.cardActionBtn .icon { width: 22px; height: 22px; }
+.cardRetryLink {
+  background: rgba(255, 255, 255, 0.8);
+  color: #1e1e1e;
+  border: none;
+  border-radius: var(--radius);
+  padding: 4px 12px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.cardProgress {
+  position: absolute;
+  bottom: 0; left: 0; right: 0;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.4);
+  z-index: 2;
+}
+.cardProgressFill { height: 100%; background: #cc0000; }
+
+.cardInfo {
+  display: flex;
+  gap: 10px;
+  padding: 8px 8px 8px;
+  align-items: flex-start;
+}
+.cardAvatar {
+  width: 36px; height: 36px;
+  border-radius: 50%;
+  background: var(--input);
+  color: var(--muted);
+  display: flex; align-items: center; justify-content: center;
+  flex: 0 0 auto;
+}
+.cardAvatar .icon { width: 20px; height: 20px; }
+.cardAvatarImg { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.cardText { flex: 1; min-width: 0; }
+.cardTitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--title);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.cardTitleLink { color: var(--link); text-decoration: underline; }
+.cardAuthor { font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cardSubs { font-size: 11px; color: var(--dim); margin-top: 1px; }
+.cardMeta { font-size: 11px; color: var(--dim); margin-top: 2px; }
+.cardMetaLink { color: var(--link); cursor: pointer; text-decoration: underline; }
+
+.selectionBadge {
+  position: fixed;
+  bottom: calc(var(--statusbar-height, 28px) + 8px); left: 12px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 12px;
+  z-index: 60;
+}
+
+/* --- Таблица (волна 3b) ------------------------------------------------ */
+.taskList.cardGrid { flex: 1 1 auto; min-height: 0; }
+.taskList.tableMode { padding: 0; }
+.taskTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.taskTable th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  text-align: left;
+  padding: 6px 8px;
+  background: var(--panel);
+  color: var(--muted);
+  font-weight: 600;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+.taskTable th.sorted { color: var(--accent); }
+.taskTable th .icon { width: 12px; height: 12px; vertical-align: -2px; }
+.taskTable td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+  color: var(--text);
+}
+.taskTable tr.tableRow:hover { background: var(--card-hover); }
+.taskTable tr.tableRow.selected { background: var(--selection); }
+.taskTable tr.hidden { display: none; }
+.taskTable tr.tableRow { height: 120px; }
+.taskTable .cellTitle {
+  color: var(--title);
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Вторая строка ячейки «Название» — путь к файлу */
+.taskTable .cellFilePath {
+  color: var(--dim);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Ячейка «Канал»: аватар + имя + подписчики */
+.taskTable .cellChannel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 160px;
+}
+.taskTable .channelAvatar {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--card-hover);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.taskTable .channelAvatarImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.taskTable .channelAvatar .icon { width: 18px; height: 18px; color: var(--dim); }
+.taskTable .channelAvatarLink {
+  display: block;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+}
+.taskTable .channelText {
+  min-width: 0;
+  flex: 1 1 0;
+  overflow: hidden;
+}
+.taskTable .channelNameLink {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+.taskTable .channelNameLink:hover .channelName { color: var(--link); text-decoration: underline; }
+.taskTable .channelName {
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.taskTable .channelSubs {
+  color: var(--dim);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.taskTable .cellError { color: var(--error-text); }
+.colPreview { width: 168px; }
+.tablePreview {
+  width: 160px;
+  height: 90px;
+  object-fit: cover;
+  border-radius: var(--radius);
+  display: block;
+}
+.colPreview .icon { width: 22px; height: 22px; color: var(--dim); }
+/* Маленький размер эскизов (меню «Вид») */
+.taskList.thumbSmall .colPreview { width: 96px; }
+.taskList.thumbSmall .tablePreview { width: 88px; }
+.taskList.thumbSmall .tablePreview { height: 50px; }
+.taskList.thumbSmall .taskTable tr.tableRow { height: 84px; }
+.tableLink {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--link);
+  cursor: pointer;
+  font-size: 12px;
+  text-decoration: underline;
+}
+/* Колонка «Качество / Аудио»: две строки; кликабельная — акцентным */
+.taskTable .cellQuality { white-space: nowrap; }
+.taskTable .cellAudio { color: var(--dim); font-size: 11px; white-space: nowrap; }
+.taskTable .cellQuality.clickable,
+.taskTable .cellAudio.clickable {
+  color: var(--link);
+  cursor: pointer;
+}
+.taskTable .cellQuality.clickable:hover,
+.taskTable .cellAudio.clickable:hover { text-decoration: underline; }
+/* Задача 1: вторая строка ячейки «Дополнительно» — метаданные */
+.taskTable .cellExtraMeta {
+  color: var(--text);
+  font-size: 11px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.taskTable .cellDescription {
+  display: -webkit-box;
+  width: 100%;
+  padding: 2px 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  white-space: normal;
+  height: 1.4em;
+  max-height: 1.4em;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  cursor: pointer;
+}
+.taskTable .cellDescription:hover { color: var(--link); }
+.taskTable .cellCommentsLink { font-size: 11px; }
+.cellPreviewClickable { cursor: pointer; }
+.descriptionDialog { width: 640px; max-width: 90vw; }
+.descriptionText { max-height: 65vh; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text; }
+.thumbnailGalleryDialog { width: 760px; max-width: 92vw; }
+.thumbnailGalleryBody { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; max-height: 65vh; overflow: auto; }
+.thumbnailGalleryItem { display: flex; flex-direction: column; gap: 4px; background: var(--input); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); padding: 5px; cursor: pointer; }
+.thumbnailGalleryItem.selected { border-color: var(--accent); }
+.thumbnailGalleryItem img, .thumbnailGalleryMain { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius); }
+.thumbnailGalleryItem span { font-size: 11px; }
+/* Задача 8: инлайн-выбор качества и подсказка при получении метаданных */
+.taskTable .cellQualitySelect {
+  max-width: 180px;
+  background: var(--input);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 2px 4px;
+  font-size: 12px;
+}
+.taskTable .cellQualityHint { color: var(--dim); font-size: 11px; white-space: nowrap; }
+/* Задача 9: инлайн-выбор аудиодорожки */
+.taskTable .cellAudioSelect {
+  max-width: 180px;
+  background: var(--input);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 2px 4px;
+  font-size: 11px;
+}
+/* Задача 4: субтитры в ячейке */
+.taskTable .cellSubsCount { white-space: nowrap; }
+.taskTable .cellSubsRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.taskTable .cellSubsCombo {
+  max-width: 180px;
+  background: var(--input);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 2px 4px;
+  font-size: 11px;
+}
+.taskTable .cellSubsBtn { display: inline-block; font-size: 11px; flex: none; margin-top: 3px; }
+.taskTable .cellSubsNone { white-space: nowrap; }
+/* Колонка «Прогресс»: полоса + строки под ней */
+.taskTable .pbar {
+  height: 4px;
+  background: var(--card-hover);
+  border-radius: 2px;
+  margin: 3px 0;
+  overflow: hidden;
+  max-width: 220px;
+}
+.taskTable .pbarFill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 2px;
+  transition: width 0.2s linear;
+}
+.taskTable .pLine { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.taskTable .pDim { color: var(--dim); font-size: 11px; }
+.taskTable .segRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.taskTable .segName { flex: 0 0 auto; }
+.taskTable .segBar {
+  flex: 1 1 auto;
+  max-width: 90px;
+  height: 3px;
+  background: var(--card-hover);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.taskTable .segFill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 2px;
+}
+.taskTable .segInfo { flex: 0 0 auto; }
+
+/* --- Контекстное меню --------------------------------------------------- */
+.ctxMenu {
+  position: fixed;
+  z-index: 100;
+  min-width: 240px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+  padding: 4px;
+}
+.ctxItem {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  color: var(--text);
+  padding: 6px 10px;
+  font-size: 12px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ctxItem:hover { background: var(--card-hover); }
+.ctxItem.disabled {
+  color: var(--dim);
+  cursor: default;
+}
+.ctxItem.disabled:hover { background: none; }
+.ctxSep { height: 1px; background: var(--border); margin: 4px 6px; }
+
+/* --- Диалоги и тосты ---------------------------------------------------- */
+.dialogTitle { font-size: 13px; font-weight: 600; color: var(--title); }
+.dialogText { margin: 8px 0 0; color: var(--text); }
+.dialogHint { margin-top: 6px; color: var(--hint); font-size: 12px; }
+.dialogHint.hidden { display: none; }
+.dialogInput.hidden { display: none; }
+.dialogBtn {
+  background: var(--input);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px 14px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.dialogBtn:hover { background: var(--card-hover); }
+/* Вертикальный список кнопок-вариантов (качество / аудио / субтитры) */
+.templatePalette {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  max-height: 320px;
+  overflow: auto;
+}
+.dialogBtn.selected {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.dialogWide { width: 560px; max-width: 90vw; }
+/* «О программе» */
+.aboutLogo { width: 128px; height: 128px; display: block; margin: 6px auto 2px; }
+.aboutTitle { text-align: center; font-size: 14px; font-weight: 600; margin-top: 4px; }
+.aboutText { text-align: center; }
+.aboutDonate { display: block; text-align: center; margin-top: 8px; color: var(--accent); }
+.dialogSpacer { flex: 1; }
+.dialogLog {
+  margin: 8px 0 0;
+  max-height: 320px;
+  overflow: auto;
+  font-size: 11px;
+  color: var(--text);
+  white-space: pre-wrap;
+}
+.toasts {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.toast {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  font-size: 12px;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 200ms, transform 200ms;
+  max-width: 320px;
+}
+.toast.shown { opacity: 1; transform: none; }
+.selectionBadge.hidden { display: none; }
+.speedLimitBtn .icon { width: 15px; height: 15px; }
+.statusCopyError { margin-left: 6px; vertical-align: middle; font-size: 11px; }
+.copyErrorBtn { background: transparent; color: var(--link); border: 0; padding: 1px 4px; cursor: pointer; vertical-align: middle; font: inherit; text-decoration: underline; }
+
+/* --- Страница настроек (волна 4a) ----------------------------------- */
+.settingsDialogFrame { width: 680px; max-width: 94vw; max-height: 90vh;
+  display: flex; flex-direction: column; }
+.settingsTabBar {
+  display: flex; flex-wrap: wrap; gap: 4px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 6px; margin-top: 8px;
+}
+.settingsTab {
+  background: transparent; border: none; color: var(--muted);
+  padding: 5px 10px; font-size: 12px; cursor: pointer;
+  border-radius: var(--radius);
+}
+.settingsTab:hover { background: var(--card-hover); color: var(--text); }
+.settingsTab.active { color: var(--accent); font-weight: 600;
+  background: var(--card-hover); }
+.settingsTabs {
+  display: grid; align-content: start; align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-y: auto; flex: 0 1 auto; min-height: 0; padding: 8px 2px 4px;
+}
+.settingsPage { grid-area: 1 / 1; display: flex; flex-direction: column; gap: 8px; }
+.settingsPage.hidden { visibility: hidden; }
+.settingsGroupTitle {
+  font-size: 12px; font-weight: 600; color: var(--muted);
+  border-top: 1px solid var(--border); padding-top: 10px; margin-top: 4px;
+}
+.settingsRow {
+  display: flex; align-items: center; gap: 10px; font-size: 12px;
+  color: var(--text); min-height: 28px;
+}
+.settingsRow.settingsDisabled { opacity: 0.45; }
+.settingsLabel { flex: 0 0 auto; }
+.settingsSuffix { color: var(--muted); }
+.settingsCheckRow {
+  display: flex; align-items: center; gap: 8px; cursor: pointer;
+}
+.settingsPair { display: flex; align-items: center; gap: 6px; flex: 1; }
+.settingsInput, .settingsNumber {
+  background: var(--input); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 5px 8px; font-size: 12px; min-height: 26px; box-sizing: border-box;
+}
+.settingsInput { flex: 1; min-width: 0; }
+.settingsNumber { width: 80px; text-align: right; }
+.settingsNested { margin-left: 26px; }
+.settingsButtonsRow { gap: 8px; }
+.settingsHint { font-size: 11px; color: var(--muted); }
+.settingsWarning { font-size: 11px; color: #e53935; font-weight: 600; }
+.settingsErrors {
+  white-space: pre-wrap; font-size: 11px; color: #e53935;
+  border: 1px solid #e53935; border-radius: var(--radius);
+  padding: 6px 10px; margin-top: 6px;
+}
+.settingsErrors.hidden { display: none; }
+
+/* --- Отдельное окно настроек (settings.html) ------------------------- */
+.settingsWindow.settingsDialogFrame {
+  width: auto; max-width: none; max-height: 100%; padding: 12px;
+}
+
+@media (max-width: 640px) {
+  .fluentToolbar { flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
+  .toolbarSpacer { flex: 1 1 8px; }
+  .toolbarGap { width: 4px; }
+  .toolbarGapSmall { width: 2px; }
+  .taskFilterBar { flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
+  .filterTabs { flex: 1 1 100%; flex-wrap: wrap; }
+  .taskSearchInput { flex: 1 1 100%; max-width: none; min-width: 0; }
+  .statusBar { flex-wrap: wrap; gap: 2px; padding-inline: 8px; }
+  .statusText:not(#statsLabel) { display: none; }
+  #statsLabel { flex: 1 1 auto; min-width: 0; white-space: normal; }
+  .settingsRow { flex-wrap: wrap; }
+  .settingsSuffix, .settingsHint { overflow-wrap: anywhere; }
+}
+
+/* --- Редактор шаблонов: строка-dropzone -------------------------------- */
+.templateRow {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+.templateRow.dragover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.templateBlock {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  color: #fff;
+}
+.templateMoveBtn {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  background: transparent;
+  color: #fff;
+}
+.templateMoveBtn .icon { width: 12px; height: 12px; }
+.templateMoveBtn:disabled { opacity: 0.35; }

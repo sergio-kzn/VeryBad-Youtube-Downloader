@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Экскиз: Состояние ошибки — Нормальный вид</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #1e1e1e;
+    color: #d4d4d4;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-size: 13px;
+    display: flex;
+    justify-content: center;
+    padding: 40px;
+  }
+  .sketch-title {
+    color: #888;
+    font-size: 14px;
+    margin-bottom: 16px;
+    text-align: center;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+  .sketch-container {
+    background: #252526;
+    border: 1px solid #3c3c3c;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .sketch-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .sketch-table th, .sketch-table td {
+    padding: 8px;
+    text-align: left;
+    border-bottom: 1px solid #3c3c3c;
+    vertical-align: top;
+  }
+  .sketch-table th {
+    background: #252526;
+    color: #d4d4d4;
+    font-weight: normal;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    border-bottom: 1px solid #3c3c3c;
+  }
+  .sketch-table tr:last-child td { border-bottom: none; }
+  .col-preview { width: 160px; }
+  .col-title { }
+  .col-author { width: 150px; }
+  .col-duration { width: 80px; }
+  .col-quality { width: 100px; }
+  .col-status { width: 250px; }
+  .col-progress { width: 120px; }
+  .preview-cell {
+    width: 150px;
+    height: 84px;
+    background: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><rect fill="%233c3c3c" width="200" height="100"/><text x="100" y="55" text-anchor="middle" fill="%23666" font-size="30">🎬</text></svg>') center/cover no-repeat;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .title-cell {
+    font-weight: bold;
+    color: #e0e0e0;
+    font-size: 14px;
+    line-height: 1.3;
+  }
+  .author-cell { color: #aaa; font-size: 12px; }
+  .duration-cell { color: #888; font-size: 12px; }
+  .quality-cell { color: #aaa; font-size: 12px; }
+  .error-cell {
+    background: rgba(229, 83, 83, 0.08);
+    border-left: 3px solid #e55;
+    padding: 10px 14px;
+    font-size: 13px;
+    color: #e55;
+    line-height: 1.5;
+    border-radius: 0 4px 4px 0;
+  }
+  .error-cell strong {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    opacity: 0.8;
+  }
+  .retry-btn-group {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 12px;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 500;
+    transition: background 0.15s;
+  }
+  .btn-retry {
+    background: #e55;
+    color: white;
+  }
+  .btn-retry:hover { background: #c0392b; }
+  .btn-cancel {
+    background: #3c3c3c;
+    color: #d4d4d4;
+  }
+  .btn-cancel:hover { background: #5a5a5a; }
+  .progress-bar {
+    width: 100%;
+    height: 6px;
+    background: #3c3c3c;
+    border-radius: 3px;
+    overflow: hidden;
+  }
+</style>
+</head>
+<body>
+  <div class="sketch-title">Нормальный вид — Ошибка (разнесенные надписи)</div>
+  <div class="sketch-container">
+    <table class="sketch-table">
+      <tr>
+        <th>Превью</th>
+        <th>Название</th>
+        <th>Канал</th>
+        <th>Длительность</th>
+        <th>Качество</th>
+        <th>Статус</th>
+        <th>Действия</th>
+        <th>Прогресс</th>
+      </tr>
+      <tr>
+        <td class="preview-cell"></td>
+        <td class="title-cell">Как приручить улитку за 5 минут</td>
+        <td class="author-cell">SnailMaster</td>
+        <td class="duration-cell">12:34</td>
+        <td class="quality-cell">1080p MP4</td>
+        <td class="error-cell">
+          <strong>⚠️ Ошибка загрузки</strong>
+          Не удалось получить видео: нет подключения к интернету.<br>
+          Проверьте настройки прокси или повторите попытку.
+        </td>
+        <td>
+          <div class="retry-btn-group">
+            <button class="btn btn-retry">🔄 Повторить</button>
+            <button class="btn btn-cancel">✕</button>
+          </div>
+        </td>
+        <td style="color: #888; font-size: 12px;">0%</td>
+      </tr>
+    </table>
+  </div>
+</body>
+</html>

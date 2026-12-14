@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+(function () {
+  var requested = new URLSearchParams(window.location.search).get('theme');
+  var resolved = requested === 'light' || requested === 'dark'
+    ? requested
+    : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  document.documentElement.dataset.theme = resolved;
+})();
+</script>
+<title>Настройки</title>
+<link rel="stylesheet" href="css/fluent.css">
+</head>
+<body>
+<!-- Спрайт: только символы, нужные окну настроек (стрелки диалога столбцов) -->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true"><symbol id="icon-arrow-up" viewBox="0 0 24 24">
+  <path d="m5 12 7-7 7 7" />
+  <path d="M12 19V5" />
+</symbol><symbol id="icon-arrow-down" viewBox="0 0 24 24">
+  <path d="m19 12-7 7-7-7" />
+  <path d="M12 5v14" />
+</symbol><symbol id="icon-arrow-left" viewBox="0 0 24 24">
+  <path d="m12 19-7-7 7-7" />
+  <path d="M19 12H5" />
+</symbol><symbol id="icon-arrow-right" viewBox="0 0 24 24">
+  <path d="M5 12h14" />
+  <path d="m12 5 7 7-7 7" />
+</symbol></svg>
+
+  <div class="settingsWindow settingsDialogFrame">
+    <nav id="settingsTabBar" class="settingsTabBar"></nav>
+    <div id="settingsTabs" class="settingsTabs"></div>
+    <div id="settingsErrors" class="settingsErrors hidden"></div>
+    <div class="dialogButtons">
+      <button id="settingsCancelBtn" class="dialogBtn" data-i18n="Отмена">Отмена</button>
+      <button id="settingsSaveBtn" class="pasteMainButton" data-i18n="Сохранить">Сохранить</button>
+    </div>
+  </div>
+
+  <!-- Редактор шаблона имени: поддиалог внутри окна настроек -->
+  <div id="templateEditorDialog" class="overlay hidden">
+    <div class="dialog dialogWide"></div>
+  </div>
+
+  <!-- Настройка столбцов таблицы: поддиалог внутри окна настроек -->
+  <div id="columnsDialog" class="overlay hidden">
+    <div class="dialog"></div>
+  </div>
+
+  <div id="toasts" class="toasts"></div>
+
+  <script src="js/i18n.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/dialogs.js"></script>
+  <script src="js/settings.js"></script>
+  <script src="js/template_editor.js"></script>
+  <script src="js/columns_dialog.js"></script>
+  <script>
+  // Окно настроек: свой bootstrap (тема/язык приходят из __bootstrap,
+  // webview_app._inject_settings_bootstrap) + мост вызывает только
+  // App.onConfigChanged — остальные хуки не нужны, Store не грузится.
+  window.__jsErrors = [];
+  window.onerror = function (msg, src, line, col) {
+    window.__jsErrors.push({msg: String(msg), src: src, line: line, col: col});
+  };
+
+  window.App = {
+    onTasks: function () {},
+    onEngineEvent: function () {},
+  };
+
+  function applyStaticI18n() {
+    document.querySelectorAll('[data-i18n]').forEach(function (n) {
+      n.textContent = I18n.t(n.getAttribute('data-i18n'));
+    });
+    document.querySelectorAll('[data-i18n-title]').forEach(function (n) {
+      n.title = I18n.t(n.getAttribute('data-i18n-title'));
+    });
+    document.title = I18n.t('Настройки');
+  }
+  window.__applyStaticI18n = applyStaticI18n;
+
+  window.__applyBootstrap = function () {
+    // Идемпотентность: __bootstrap инжектится позже парсинга, функция зовётся
+    // дважды — повторный вызов не должен вешать вторые слушатели (set_settings
+    // иначе выполняется дважды).
+    var booted = window.__settingsBooted === true;
+    var boot = window.__bootstrap || {};
+    if (boot.theme) {
+      document.documentElement.setAttribute('data-theme', boot.theme);
+    }
+    if (booted) {
+      applyStaticI18n();
+      return;
+    }
+    window.__settingsBooted = true;
+    Api.get_locales(boot.language || null).then(function (loc) {
+      I18n.load(loc.current, loc.dict);
+      applyStaticI18n();
+      Settings.init();
+      Settings.open();
+      TemplateEditor.init();
+      ColumnsDialog.init();
+    });
+  };
+
+  window.__applyBootstrap();
+  </script>
+</body>
+</html>

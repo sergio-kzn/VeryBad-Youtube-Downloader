@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+(function () {
+  var requested = new URLSearchParams(window.location.search).get('theme');
+  var resolved = requested === 'light' || requested === 'dark'
+    ? requested
+    : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  document.documentElement.dataset.theme = resolved;
+})();
+</script>
+<title>VeryBad YouTube Downloader</title>
+<link rel="stylesheet" href="css/fluent.css">
+</head>
+<body>
+<!-- icons:begin (собирается webapp/build_icons.py) -->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true"><symbol id="icon-alert-triangle" viewBox="0 0 24 24">
+  <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+  <path d="M12 9v4" />
+  <path d="M12 17h.01" />
+</symbol><symbol id="icon-arrow-down" viewBox="0 0 24 24">
+  <path d="M12 5v14" />
+  <path d="m19 12-7 7-7-7" />
+</symbol><symbol id="icon-arrow-left" viewBox="0 0 24 24">
+  <path d="m12 19-7-7 7-7" />
+  <path d="M19 12H5" />
+</symbol><symbol id="icon-arrow-right" viewBox="0 0 24 24">
+  <path d="M5 12h14" />
+  <path d="m12 5 7 7-7 7" />
+</symbol><symbol id="icon-arrow-up" viewBox="0 0 24 24">
+  <path d="m5 12 7-7 7 7" />
+  <path d="M12 19V5" />
+</symbol><symbol id="icon-audio-lines" viewBox="0 0 24 24">
+  <path d="M2 10v3" />
+  <path d="M6 6v11" />
+  <path d="M10 3v18" />
+  <path d="M14 8v7" />
+  <path d="M18 5v13" />
+  <path d="M22 10v3" />
+</symbol><symbol id="icon-bell-off" viewBox="0 0 24 24">
+  <path d="M10.268 21a2 2 0 0 0 3.464 0" />
+  <path d="M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742" />
+  <path d="m2 2 20 20" />
+  <path d="M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05" />
+</symbol><symbol id="icon-bell" viewBox="0 0 24 24">
+  <path d="M10.268 21a2 2 0 0 0 3.464 0" />
+  <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" />
+</symbol><symbol id="icon-captions" viewBox="0 0 24 24">
+  <rect width="18" height="14" x="3" y="5" rx="2" ry="2" />
+  <path d="M7 15h4m4 0h2M7 11h2m4 0h4" />
+</symbol><symbol id="icon-chevron-down-bold" viewBox="0 0 24 24">
+  <path d="m6 9 6 6 6-6" />
+</symbol><symbol id="icon-chevron-down" viewBox="0 0 24 24">
+  <path d="m6 9 6 6 6-6" />
+</symbol><symbol id="icon-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol><symbol id="icon-circle-check" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="10" />
+  <path d="m9 12 2 2 4-4" />
+</symbol><symbol id="icon-clock" viewBox="0 0 24 24">
+  <path d="M12 6v6l4 2" />
+  <circle cx="12" cy="12" r="10" />
+</symbol><symbol id="icon-download" viewBox="0 0 24 24">
+  <path d="M12 15V3" />
+  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+  <path d="m7 10 5 5 5-5" />
+</symbol><symbol id="icon-ellipsis" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="1" />
+  <circle cx="19" cy="12" r="1" />
+  <circle cx="5" cy="12" r="1" />
+</symbol><symbol id="icon-eye-off" viewBox="0 0 24 24">
+  <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" />
+  <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
+  <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" />
+  <path d="m2 2 20 20" />
+</symbol><symbol id="icon-eye" viewBox="0 0 24 24">
+  <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+  <circle cx="12" cy="12" r="3" />
+</symbol><symbol id="icon-file-check" viewBox="0 0 24 24">
+  <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+  <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+  <path d="m9 15 2 2 4-4" />
+</symbol><symbol id="icon-file-video" viewBox="0 0 24 24">
+  <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+  <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z" />
+  <path d="M15.033 13.44a.647.647 0 0 1 0 1.12l-4.065 2.352a.645.645 0 0 1-.968-.56v-4.704a.645.645 0 0 1 .967-.56z" />
+</symbol><symbol id="icon-file-x" viewBox="0 0 24 24">
+  <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+  <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+  <path d="m14.5 12.5-5 5" />
+  <path d="m9.5 12.5 5 5" />
+</symbol><symbol id="icon-folder-open" viewBox="0 0 24 24">
+  <path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />
+</symbol><symbol id="icon-gauge" viewBox="0 0 24 24">
+  <path d="m12 14 4-4" />
+  <path d="M3.34 19a10 10 0 1 1 17.32 0" />
+</symbol><symbol id="icon-globe" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="10" />
+  <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+  <path d="M2 12h20" />
+</symbol><symbol id="icon-history" viewBox="0 0 24 24">
+  <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+  <path d="M3 3v5h5" />
+  <path d="M12 7v5l4 2" />
+</symbol><symbol id="icon-info" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="10" />
+  <path d="M12 16v-4" />
+  <path d="M12 8h.01" />
+</symbol><symbol id="icon-layout-grid" viewBox="0 0 24 24">
+  <rect width="7" height="7" x="3" y="3" rx="1" />
+  <rect width="7" height="7" x="14" y="3" rx="1" />
+  <rect width="7" height="7" x="14" y="14" rx="1" />
+  <rect width="7" height="7" x="3" y="14" rx="1" />
+</symbol><symbol id="icon-list-minus" viewBox="0 0 24 24">
+  <path d="M16 5H3" />
+  <path d="M11 12H3" />
+  <path d="M16 19H3" />
+  <path d="M21 12h-6" />
+</symbol><symbol id="icon-loader-circle" viewBox="0 0 24 24">
+  <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+</symbol><symbol id="icon-minus" viewBox="0 0 24 24">
+  <path d="M5 12h14" />
+</symbol><symbol id="icon-music" viewBox="0 0 24 24">
+  <path d="M9 18V5l12-2v13" />
+  <circle cx="6" cy="18" r="3" />
+  <circle cx="18" cy="16" r="3" />
+</symbol><symbol id="icon-pause" viewBox="0 0 24 24">
+  <rect x="14" y="3" width="5" height="18" rx="1" />
+  <rect x="5" y="3" width="5" height="18" rx="1" />
+</symbol><symbol id="icon-play" viewBox="0 0 24 24">
+  <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />
+</symbol><symbol id="icon-plus" viewBox="0 0 24 24">
+  <path d="M5 12h14" />
+  <path d="M12 5v14" />
+</symbol><symbol id="icon-rotate-ccw" viewBox="0 0 24 24">
+  <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+  <path d="M3 3v5h5" />
+</symbol><symbol id="icon-search" viewBox="0 0 24 24">
+  <path d="m21 21-4.34-4.34" />
+  <circle cx="11" cy="11" r="8" />
+</symbol><symbol id="icon-settings" viewBox="0 0 24 24">
+  <path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" />
+  <circle cx="12" cy="12" r="3" />
+</symbol><symbol id="icon-snail" viewBox="0 0 24 24">
+  <path d="M2 13a6 6 0 1 0 12 0 4 4 0 1 0-8 0 2 2 0 0 0 4 0" />
+  <circle cx="10" cy="13" r="8" />
+  <path d="M2 21h12c4.4 0 8-3.6 8-8V7a2 2 0 1 0-4 0v6" />
+  <path d="m18 3 1.1 2.2" />
+  <path d="m22 3-1.1 2.2" />
+</symbol><symbol id="icon-square" viewBox="0 0 24 24">
+  <rect width="18" height="18" x="3" y="3" rx="2" />
+</symbol><symbol id="icon-trash-2" viewBox="0 0 24 24">
+  <path d="M10 11v6" />
+  <path d="M14 11v6" />
+  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+  <path d="M3 6h18" />
+  <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+</symbol><symbol id="icon-user" viewBox="0 0 24 24">
+  <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+  <circle cx="12" cy="7" r="4" />
+</symbol><symbol id="icon-wrench" viewBox="0 0 24 24">
+  <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z" />
+</symbol><symbol id="icon-x" viewBox="0 0 24 24">
+  <path d="M18 6 6 18" />
+  <path d="m6 6 12 12" />
+</symbol></svg>
+<!-- icons:end -->
+  <header class="fluentToolbar">
+    <div class="pasteButtonFrame">
+      <button id="pasteBtn" class="pasteMainButton">
+        <svg class="icon"><use href="#icon-plus"></use></svg>
+        <span data-i18n="Вставить ссылку">Вставить ссылку</span>
+      </button>
+      <div class="pasteArrowSeparator"></div>
+      <button id="pasteArrowBtn" class="pasteArrowButton"
+              data-i18n-title="Настройки вставки" title="Настройки вставки">
+        <svg class="icon"><use href="#icon-chevron-down-bold"></use></svg>
+      </button>
+    </div>
+
+    <div id="pastePopup" class="pasteSettingsPopup hidden">
+      <label class="pasteOptionRow">
+        <span class="pasteOptionIcon"><svg class="icon"><use href="#icon-play"></use></svg></span>
+        <span class="pasteOptionLabel" data-i18n="Автоматически начинать загрузку">Автоматически начинать загрузку</span>
+        <input id="autoToggle" type="checkbox" class="fluentToggle">
+      </label>
+      <div class="pasteMenuSeparator"></div>
+      <label class="pasteOptionRow">
+        <span class="pasteOptionIcon"><svg class="icon"><use href="#icon-music"></use></svg></span>
+        <span class="pasteOptionLabel" data-i18n="Загружать только аудио">Загружать только аудио</span>
+        <input id="audioToggle" type="checkbox" class="fluentToggle">
+      </label>
+    </div>
+
+    <!-- Меню «Вид» -->
+    <div id="viewPopup" class="pasteSettingsPopup viewMenu hidden">
+      <button type="button" class="pasteOptionRow" data-view-mode="grid">
+        <span class="pasteOptionIcon"><svg class="icon"><use href="#icon-layout-grid"></use></svg></span>
+        <span class="pasteOptionLabel" data-i18n="Эскизы">Эскизы</span>
+        <span class="viewMenuCheck" data-check="grid"></span>
+      </button>
+      <button type="button" class="pasteOptionRow" data-view-mode="table">
+        <span class="pasteOptionIcon"><svg class="icon"><use href="#icon-list-minus"></use></svg></span>
+        <span class="pasteOptionLabel" data-i18n="Таблица">Таблица</span>
+        <span class="viewMenuCheck" data-check="table"></span>
+      </button>
+      <div class="pasteMenuSeparator"></div>
+      <button type="button" id="viewSortItem" class="pasteOptionRow">
+        <span class="pasteOptionIcon"><svg class="icon"><use href="#icon-arrow-down"></use></svg></span>
+        <span class="pasteOptionLabel" data-i18n="Сортировка">Сортировка</span>
+        <span class="viewMenuCheck viewMenuArrow"><svg class="icon"><use href="#icon-chevron-right"></use></svg></span>
+      </button>
+      <button type="button" id="viewColumnsItem" class="pasteOptionRow">
+        <span class="pasteOptionIcon"><svg class="icon"><use href="#icon-wrench"></use></svg></span>
+        <span class="pasteOptionLabel" data-i18n="Настройка столбцов">Настройка столбцов</span>
+      </button>
+      <div class="pasteMenuSeparator"></div>
+      <button type="button" id="viewThemeItem" class="pasteOptionRow">
+        <span class="pasteOptionIcon"><svg class="icon"><use href="#icon-globe"></use></svg></span>
+        <span class="pasteOptionLabel" data-i18n="Тема">Тема</span>
+        <span class="viewMenuCheck viewMenuArrow"><svg class="icon"><use href="#icon-chevron-right"></use></svg></span>
+      </button>
+      <button type="button" id="viewThumbSizeItem" class="pasteOptionRow" style="display:none">
+        <span class="pasteOptionIcon"><svg class="icon"><use href="#icon-layout-grid"></use></svg></span>
+        <span class="pasteOptionLabel" data-i18n="Размер эскизов">Размер эскизов</span>
+        <span class="viewMenuCheck viewMenuArrow"><svg class="icon"><use href="#icon-chevron-right"></use></svg></span>
+      </button>
+    </div>
+    <!-- Подменю сортировки и темы: содержимое строится в toolbar.js -->
+    <div id="viewSortPopup" class="pasteSettingsPopup viewMenu viewSubPopup hidden"></div>
+    <div id="viewThemePopup" class="pasteSettingsPopup viewMenu viewSubPopup hidden"></div>
+    <div id="viewThumbSizePopup" class="pasteSettingsPopup viewMenu viewSubPopup hidden"></div>
+
+    <!-- Центр уведомлений (колокольчик) -->
+    <div id="bellPopup" class="pasteSettingsPopup viewMenu bellPopup hidden">
+      <div id="bellList" class="bellList"></div>
+      <div class="pasteMenuSeparator"></div>
+      <button type="button" id="bellClear" class="pasteOptionRow">
+        <span class="pasteOptionIcon"><svg class="icon"><use href="#icon-trash-2"></use></svg></span>
+        <span class="pasteOptionLabel" data-i18n="Очистить">Очистить</span>
+      </button>
+    </div>
+
+    <!-- Меню «…» -->
+    <div id="morePopup" class="pasteSettingsPopup viewMenu hidden">
+      <button type="button" id="moreHistoryItem" class="pasteOptionRow">
+        <span class="pasteOptionIcon"><svg class="icon"><use href="#icon-history"></use></svg></span>
+        <span class="pasteOptionLabel" data-i18n="История уведомлений">История уведомлений</span>
+      </button>
+      <button type="button" id="moreAboutItem" class="pasteOptionRow">
+        <span class="pasteOptionIcon"><svg class="icon"><use href="#icon-info"></use></svg></span>
+        <span class="pasteOptionLabel" data-i18n="О программе">О программе</span>
+      </button>
+      <div class="pasteMenuSeparator"></div>
+      <button type="button" class="pasteOptionRow" data-extra-action="restart" disabled>
+        <span class="pasteOptionIcon"><svg class="icon"><use href="#icon-rotate-ccw"></use></svg></span>
+        <span class="pasteOptionLabel" data-i18n="Скачать заново">Скачать заново</span>
+      </button>
+      <button type="button" class="pasteOptionRow" data-extra-action="open_file" disabled>
+        <span class="pasteOptionIcon"><svg class="icon"><use href="#icon-file-video"></use></svg></span>
+        <span class="pasteOptionLabel" data-i18n="Открыть файл">Открыть файл</span>
+      </button>
+      <button type="button" class="pasteOptionRow" data-extra-action="open_folder" disabled>
+        <span class="pasteOptionIcon"><svg class="icon"><use href="#icon-folder-open"></use></svg></span>
+        <span class="pasteOptionLabel" data-i18n="Открыть папку">Открыть папку</span>
+      </button>
+      <button type="button" class="pasteOptionRow" data-extra-action="probe_file" disabled>
+        <span class="pasteOptionIcon"><svg class="icon"><use href="#icon-file-check"></use></svg></span>
+        <span class="pasteOptionLabel" data-i18n="Проверить файл">Проверить файл</span>
+      </button>
+      <button type="button" class="pasteOptionRow" data-extra-action="probe_repair" disabled>
+        <span class="pasteOptionIcon"><svg class="icon"><use href="#icon-wrench"></use></svg></span>
+        <span class="pasteOptionLabel" data-i18n="Исправить файл">Исправить файл</span>
+      </button>
+      <div class="pasteMenuSeparator"></div>
+      <button type="button" class="pasteOptionRow" data-extra-action="move_up" disabled>
+        <span class="pasteOptionIcon"><svg class="icon"><use href="#icon-arrow-up"></use></svg></span>
+        <span class="pasteOptionLabel" data-i18n="Поднять в очередь">Поднять в очередь</span>
+      </button>
+      <button type="button" class="pasteOptionRow" data-extra-action="move_down" disabled>
+        <span class="pasteOptionIcon"><svg class="icon"><use href="#icon-arrow-down"></use></svg></span>
+        <span class="pasteOptionLabel" data-i18n="Опустить в очередь">Опустить в очередь</span>
+      </button>
+      <button type="button" class="pasteOptionRow" data-extra-action="remove" disabled>
+        <span class="pasteOptionIcon"><svg class="icon"><use href="#icon-file-x"></use></svg></span>
+        <span class="pasteOptionLabel" data-i18n="Удалить запись">Удалить запись</span>
+      </button>
+    </div>
+
+    <span class="toolbarGap"></span>
+
+    <button id="btnRun" class="fluentIconButton" data-i18n-title="Продолжить / Запустить" title="Продолжить / Запустить" disabled>
+      <svg class="icon"><use href="#icon-play"></use></svg>
+    </button>
+    <button id="btnPause" class="fluentIconButton" data-i18n-title="Пауза" title="Пауза" disabled>
+      <svg class="icon"><use href="#icon-pause"></use></svg>
+    </button>
+    <button id="btnStop" class="fluentIconButton" data-i18n-title="Стоп" title="Стоп" disabled>
+      <svg class="icon"><use href="#icon-square"></use></svg>
+    </button>
+    <span class="toolbarGapSmall"></span>
+    <button id="btnOpenFolder" class="fluentIconButton" data-i18n-title="Открыть папку" title="Открыть папку" disabled>
+      <svg class="icon"><use href="#icon-folder-open"></use></svg>
+    </button>
+    <button id="btnDeleteFile" class="fluentIconButton" data-i18n-title="Удалить файл" title="Удалить файл" disabled>
+      <svg class="icon"><use href="#icon-trash-2"></use></svg>
+    </button>
+
+    <span class="toolbarSpacer"></span>
+
+    <button id="btnSettings" class="fluentIconButton" data-i18n-title="Настройки" title="Настройки">
+      <svg class="icon"><use href="#icon-settings"></use></svg>
+    </button>
+    <button id="btnBell" class="fluentIconButton" data-i18n-title="Уведомления" title="Уведомления">
+      <svg class="icon"><use href="#icon-bell"></use></svg>
+      <span id="bellBadge" class="bellBadge" style="display:none"></span>
+    </button>
+    <button id="btnViewMode" class="fluentIconButton" data-i18n-title="Вид" title="Вид">
+      <svg class="icon"><use href="#icon-layout-grid"></use></svg>
+    </button>
+    <button id="btnMore" class="fluentIconButton" data-i18n-title="Дополнительные действия" title="Дополнительные действия">
+      <svg class="icon"><use href="#icon-ellipsis"></use></svg>
+    </button>
+  </header>
+
+  <div id="pauseBanner" role="status" aria-live="polite"></div>
+
+  <div class="taskFilterBar">
+    <nav id="filterTabs" class="filterTabs">
+      <button class="filterTab active" data-filter="all" data-i18n="Все">Все</button>
+      <button class="filterTab" data-filter="active" data-i18n="Активные">Активные</button>
+      <button class="filterTab" data-filter="completed" data-i18n="Завершены">Завершены</button>
+      <button class="filterTab" data-filter="error" data-i18n="Ошибки">Ошибки</button>
+    </nav>
+    <span class="toolbarSpacer"></span>
+    <input id="taskSearch" class="taskSearchInput" type="search"
+           data-i18n-placeholder="Поиск по названию, каналу..."
+           placeholder="Поиск по названию, каналу...">
+  </div>
+
+  <main id="taskList" class="taskList cardGrid"></main>
+
+  <div id="selectionBadge" class="selectionBadge hidden"></div>
+
+  <div id="toasts" class="toasts"></div>
+
+  <footer id="statusBar" class="statusBar"></footer>
+
+  <!-- Диалог вставки ссылки (сценарии 5-8) -->
+  <div id="pasteDialog" class="overlay hidden">
+    <div class="dialog">
+      <div class="dialogTitle" data-i18n="Вставьте ссылку на YouTube видео:">Вставьте ссылку на YouTube видео:</div>
+      <textarea id="pasteInput" class="dialogInput" rows="3"
+                placeholder="https://www.youtube.com/watch?v=..."></textarea>
+      <div id="pasteHint" class="dialogHint hidden"></div>
+      <div class="dialogButtons">
+        <button id="pasteCancel" class="dialogBtn" data-i18n="Отмена">Отмена</button>
+        <button id="pasteOk" class="pasteMainButton" data-i18n="ОК">ОК</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Подтверждение пакетной вставки: Да / Нет / Подробности -->
+  <div id="multiDialog" class="overlay hidden">
+    <div class="dialog">
+      <div class="dialogTitle" data-i18n="Вставка ссылок">Вставка ссылок</div>
+      <div id="multiSummary" class="dialogText"></div>
+      <div id="multiHint" class="dialogHint hidden"></div>
+      <textarea id="multiDetails" class="dialogInput hidden" rows="5"
+                readonly></textarea>
+      <div class="dialogButtons">
+        <button id="multiDetailsBtn" class="dialogBtn" data-i18n="Подробности">Подробности</button>
+        <span class="toolbarSpacer"></span>
+        <button id="multiNo" class="dialogBtn" data-i18n="Нет">Нет</button>
+        <button id="multiYes" class="pasteMainButton" data-i18n="Да">Да</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Дубликат: видео уже есть -->
+  <div id="dupDialog" class="overlay hidden">
+    <div class="dialog">
+      <div class="dialogTitle" data-i18n="Видео уже есть">Видео уже есть</div>
+      <div id="dupText" class="dialogText"></div>
+      <div class="dialogButtons">
+        <button id="dupOk" class="dialogBtn" data-i18n="ОК">ОК</button>
+        <button id="dupAgain" class="pasteMainButton" data-i18n="Добавить ещё раз">Добавить ещё раз</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Универсальное подтверждение -->
+  <div id="confirmDialog" class="overlay hidden">
+    <div class="dialog">
+      <div id="confirmTitle" class="dialogTitle"></div>
+      <div id="confirmText" class="dialogText"></div>
+      <div class="dialogButtons">
+        <button id="confirmCancel" class="dialogBtn" data-i18n="Отмена">Отмена</button>
+        <button id="confirmOk" class="pasteMainButton" data-i18n="ОК">ОК</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Диалог выбора качества (волна 4d) -->
+  <div id="qualityDialog" class="overlay hidden">
+    <div class="dialog">
+      <div class="dialogTitle" data-i18n="Качество">Качество</div>
+      <div id="qualityBody" class="templatePalette"></div>
+      <div class="dialogButtons">
+        <button id="qualityCancel" class="dialogBtn" data-i18n="Отмена">Отмена</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Диалог выбора аудиодорожки (волна 4d) -->
+  <div id="audioDialog" class="overlay hidden">
+    <div class="dialog">
+      <div class="dialogTitle" data-i18n="Аудио">Аудио</div>
+      <div id="audioBody" class="templatePalette"></div>
+      <div class="dialogButtons">
+        <button id="audioCancel" class="dialogBtn" data-i18n="Отмена">Отмена</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="descriptionDialog" class="overlay hidden">
+    <div class="dialog descriptionDialog">
+      <div id="descriptionTitle" class="dialogTitle" data-i18n="Описание видео">Описание видео</div>
+      <pre id="descriptionText" class="dialogLog descriptionText"></pre>
+      <div class="dialogButtons">
+        <button id="descriptionClose" class="dialogBtn" data-i18n="Закрыть">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="thumbnailGalleryDialog" class="overlay hidden">
+    <div class="dialog thumbnailGalleryDialog">
+      <div class="dialogTitle" data-i18n="Превью видео">Превью видео</div>
+      <div id="thumbnailGalleryBody" class="thumbnailGalleryBody"></div>
+      <div class="dialogButtons">
+        <button id="thumbnailGalleryClose" class="dialogBtn" data-i18n="Закрыть">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="speedLimitDialog" class="overlay hidden">
+    <div class="dialog">
+      <div class="dialogTitle" data-i18n="Временное ограничение скорости">Временное ограничение скорости</div>
+      <label class="settingsRow" for="speedLimitInput">
+        <span data-i18n="Скорость, КБ/с">Скорость, КБ/с</span>
+        <input id="speedLimitInput" class="settingsNumber" type="number" min="0" step="64">
+      </label>
+      <div class="dialogButtons">
+        <button id="speedLimitCancel" class="dialogBtn" data-i18n="Отмена">Отмена</button>
+        <button id="speedLimitSave" class="dialogBtn primary" data-i18n="Сохранить">Сохранить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Диалог выбора языка субтитров -->
+  <div id="subtitlesDialog" class="overlay hidden">
+    <div class="dialog">
+      <div class="dialogTitle" data-i18n="Субтитры">Субтитры</div>
+      <div id="subtitlesBody" class="templatePalette"></div>
+      <div class="dialogButtons">
+        <button id="subtitlesVot" class="dialogBtn hidden" data-i18n="Получить субтитры (VOT)">Получить субтитры (VOT)</button>
+        <span class="toolbarSpacer"></span>
+        <button id="subtitlesCancel" class="dialogBtn" data-i18n="Отмена">Отмена</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- История ошибок -->
+  <div id="logDialog" class="overlay hidden">
+    <div class="dialog dialogWide">
+      <div class="dialogTitle" data-i18n="Посмотреть историю ошибок">Посмотреть историю ошибок</div>
+      <pre id="logText" class="dialogLog"></pre>
+      <div class="dialogButtons">
+        <button id="logClose" class="dialogBtn" data-i18n="ОК">ОК</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- О программе -->
+  <div id="aboutDialog" class="overlay hidden">
+    <div class="dialog dialogWide">
+      <div class="dialogTitle" data-i18n="О программе">О программе</div>
+      <img id="aboutLogo" class="aboutLogo" alt="">
+      <div id="aboutTitle" class="aboutTitle"></div>
+      <div id="aboutText" class="dialogText aboutText"></div>
+      <a id="aboutDonate" class="aboutDonate" target="_blank" rel="noopener"></a>
+      <div class="dialogButtons">
+        <button id="aboutChangelog" class="dialogBtn" data-i18n="Список изменений">Список изменений</button>
+        <button id="aboutLog" class="dialogBtn" data-i18n="Посмотреть лог">Посмотреть лог</button>
+        <span class="dialogSpacer"></span>
+        <button id="aboutOk" class="dialogBtn" data-i18n="ОК">ОК</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Список изменений (из «О программе») -->
+  <div id="changelogDialog" class="overlay hidden">
+    <div class="dialog dialogWide">
+      <div class="dialogTitle" id="changelogTitle"></div>
+      <pre id="changelogText" class="dialogLog"></pre>
+      <div class="dialogButtons">
+        <button id="changelogClose" class="dialogBtn" data-i18n="ОК">ОК</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Страница настроек (волна 4a): 7 вкладок, валидация на Python -->
+  <div id="settingsDialog" class="overlay hidden">
+    <div class="dialog dialogWide settingsDialogFrame">
+      <div class="dialogTitle" data-i18n="Настройки">Настройки</div>
+      <nav id="settingsTabBar" class="settingsTabBar"></nav>
+      <div id="settingsTabs" class="settingsTabs"></div>
+      <div id="settingsErrors" class="settingsErrors hidden"></div>
+      <div class="dialogButtons">
+        <button id="settingsCancelBtn" class="dialogBtn" data-i18n="Отмена">Отмена</button>
+        <button id="settingsSaveBtn" class="pasteMainButton" data-i18n="Сохранить">Сохранить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Редактор шаблона имени (волна 4b) -->
+  <div id="templateEditorDialog" class="overlay hidden">
+    <div class="dialog dialogWide"></div>
+  </div>
+
+  <!-- Настройка столбцов таблицы (волна 4b) -->
+  <div id="columnsDialog" class="overlay hidden"></div>
+
+  <script src="js/i18n.js"></script>
+  <script src="js/filter.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/cards.js"></script>
+  <script src="js/table.js"></script>
+  <script src="js/contextmenu.js"></script>
+  <script src="js/dialogs.js"></script>
+  <script src="js/settings.js"></script>
+  <script src="js/template_editor.js"></script>
+  <script src="js/columns_dialog.js"></script>
+  <script src="js/toolbar.js"></script>
+  <script src="js/statusbar.js"></script>
+  <script>
+  // Каркас фазы 2: сборка App, применение i18n, тема/язык.
+  window.__jsErrors = [];
+  window.onerror = function (msg, src, line, col) {
+    window.__jsErrors.push({msg: String(msg), src: src, line: line, col: col});
+  };
+
+  (function () {
+    Store.subscribe(function () {
+      Toolbar.render();
+      StatusBar.update(Store.meta());
+    });
+
+    // Применение стартовых тема/язык; Python вызывает после events.loaded
+    // (webview_app._inject_bootstrap), либо bootstrap() при обычном старте.
+    window.__applyBootstrap = function () {
+      var boot = window.__bootstrap || {};
+      if (boot.theme) {
+        document.documentElement.setAttribute('data-theme', boot.theme);
+      }
+      // Сырой выбор темы (auto/light/dark) — для отметки «Системная»
+      window.__themeRaw = boot.theme_raw || boot.theme;
+      Api.get_locales(boot.language || null).then(function (loc) {
+        I18n.load(loc.current, loc.dict);
+        Toolbar.applyI18n();
+      });
+    };
+
+    function bootstrap() {
+      window.__applyBootstrap();
+      Api.get_tasks().then(function (snap) {
+        var tasks = snap.tasks;
+        delete snap.tasks;
+        Store.mergeSnapshot(tasks, snap);
+      });
+      // Первый запуск фиксирует базовую версию; дальше показываем changelog
+      // только при смене major-компонента, patch/minor остаются тихими.
+      Api.get_config().then(function (cfg) {
+        if (!cfg || !cfg.version) return;
+        var seen = cfg.updates_last_seen || '';
+        var major = function (v) {
+          return String(v || '').split('.')[0];
+        };
+        if (!seen) {
+          Api.updates_mark_seen(cfg.version);
+          return;
+        }
+        if (major(cfg.version) !== major(seen)
+            && window.Toolbar && Toolbar.openChangelog) {
+          Toolbar.openChangelog();
+          Api.updates_mark_seen(cfg.version);
+        }
+      }).catch(function () {});
+      Dialogs.init();
+      Settings.init();
+      document.getElementById('btnSettings').addEventListener('click', function () {
+        Api.open_settings_window().then(function (result) {
+          if (!result || !result.ok) {
+            console.error('Unable to open the settings window', result && result.error);
+            Dialogs.toast(I18n.t('Не удалось открыть отдельное окно настроек'));
+          }
+        }).catch(function (error) {
+          console.error('Unable to open the settings window', error);
+          Dialogs.toast(I18n.t('Не удалось открыть отдельное окно настроек'));
+        });
+      });
+      TemplateEditor.init();
+      ColumnsDialog.init();
+      Toolbar.init();
+    }
+
+    document.getElementById('pasteBtn').addEventListener('click', function (e) {
+      Toolbar.triggerPaste(!!e.shiftKey);
+    });
+    // Снапшот столбцов из окна настроек (Api.set_table_columns): таблица
+    // перечитывает колонки без перезапуска
+    App.onTableColumns = function (cfg) {
+      Table.configure(cfg);
+      Toolbar.render();
+    };
+
+    App.ready.then(bootstrap);
+  })();
+  </script>
+</body>
+</html>

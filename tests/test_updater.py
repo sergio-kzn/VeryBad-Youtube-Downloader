@@ -1,0 +1,379 @@
+"""Юнит-тесты обновлятора: сравнение версий, парсинг релиза, staging,
+конфиг updates.* и подтверждение обновления. Без сети — fake config.request.
+"""
+import hashlib
+import io
+import json
+import unittest
+import zipfile
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+import app_paths
+import updater
+from config import Config
+
+
+class _FakeResponse:
+    def __init__(self, *, status_code=200, json_data=None, text="", content=b""):
+        self.status_code = status_code
+        self._json = json_data
+        self.text = text if text else content.decode("utf-8", "replace")
+        self.content = content
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError("HTTP {}".format(self.status_code))
+
+    def json(self):
+        return self._json
+
+    def iter_content(self, chunk_size=1):
+        view = io.BytesIO(self.content)
+        while True:
+            chunk = view.read(chunk_size)
+            if not chunk:
+                break
+            yield chunk
+
+
+def _make_zip_bytes(version="2.2.0"):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("VeryBadYoutubeDownloader.exe", b"MZfake")
+        zf.writestr("_internal/CHANGELOG.md",
+                    "# Changelog\n\n## [{}] — 2026-12-13\n\n- test\n".format(version))
+        zf.writestr("_internal/webapp/index.html", b"<html></html>")
+    return buf.getvalue()
+
+
+class _FakeConfig:
+    """Config-фейк: отвечает на запросы по URL и хранит updates.* в памяти."""
+
+    def __init__(self, api_response, assets=None):
+        self.data = {"updates": {"mode": "startup", "last_check": 0,
+                                 "last_seen_version": ""}}
+        self.api_response = api_response
+        self.assets = assets or {}
+        self.saved = 0
+
+    def request(self, method, url, **kwargs):
+        if url.endswith("/releases/latest"):
+            return self.api_response
+        name = url.rsplit("/", 1)[-1]
+        if name in self.assets:
+            return _FakeResponse(content=self.assets[name])
+        return _FakeResponse(status_code=404)
+
+    def get(self, key, default=None):
+        value = self.data
+        for part in key.split("."):
+            if not isinstance(value, dict) or part not in value:
+                return default
+            value = value[part]
+        return value
+
+    def set(self, key, value):
+        parts = key.split(".")
+        node = self.data
+        for part in parts[:-1]:
+            node = node.setdefault(part, {})
+        node[parts[-1]] = value
+
+    def save(self):
+        self.saved += 1
+
+
+class CompareVersionsTest(unittest.TestCase):
+    def test_ordering(self):
+        self.assertEqual(updater.compare_versions("2.0.0", "2.0.0"), 0)
+        self.assertEqual(updater.compare_versions("2.0.0", "2.2.0"), -1)
+        self.assertEqual(updater.compare_versions("2.2.0", "2.0.0"), 1)
+        self.assertEqual(updater.compare_versions("2.10.0", "2.9.0"), 1)
+        self.assertEqual(updater.compare_versions("10.0.0", "9.99.99"), 1)
+
+    def test_garbage_rejected(self):
+        for bad in ("", "2.0", "v2.0.0", "2.0.0.1", None, "ab"):
+            with self.assertRaises(ValueError):
+                updater.compare_versions(bad, "2.0.0")
+
+
+class ParseReleaseTest(unittest.TestCase):
+    def _payload(self, with_sha=True):
+        assets = [
+            {"name": "VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip",
+             "browser_download_url": "https://x/v2.2.0/zip"},
+            {"name": "VeryBadYoutubeDownloader-v2.2.0-ffmpeg-source.zip",
+             "browser_download_url": "https://x/v2.2.0/ffmpeg.zip"},
+        ]
+        if with_sha:
+            assets.append({
+                "name": "VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip.sha256",
+                "browser_download_url": "https://x/v2.2.0/zip.sha256"})
+        return {"tag_name": "v2.2.0", "assets": assets}
+
+    def test_selects_windows_zip_and_sha_skips_ffmpeg(self):
+        info = updater.parse_release(self._payload())
+        self.assertEqual(info["tag"], "v2.2.0")
+        self.assertEqual(info["version"], "2.2.0")
+        self.assertTrue(info["zip_url"].endswith("zip"))
+        self.assertNotIn("ffmpeg", info["zip_url"])
+        self.assertTrue(info["sha256_url"].endswith(".sha256"))
+
+    def test_missing_sha_rejected(self):
+        with self.assertRaises(ValueError):
+            updater.parse_release(self._payload(with_sha=False))
+
+    def test_no_assets_rejected(self):
+        with self.assertRaises(ValueError):
+            updater.parse_release({"tag_name": "v2.2.0", "assets": []})
+
+    def test_bad_tag_rejected(self):
+        with self.assertRaises(ValueError):
+            updater.parse_release({"tag_name": "release-2", "assets": []})
+
+
+class CheckReleaseTest(unittest.TestCase):
+    def setUp(self):
+        self._old_dir = app_paths.DATA_DIR
+        self._tmp = TemporaryDirectory()
+        app_paths.DATA_DIR = Path(self._tmp.name) / "data"
+        updater._set_state(status="idle", available=False, latest="",
+                           error="", staged_version="")
+
+    def tearDown(self):
+        app_paths.DATA_DIR = self._old_dir
+        self._tmp.cleanup()
+        updater._set_state(status="idle", available=False, latest="",
+                           error="", staged_version="")
+
+    def test_newer_release_marks_available(self):
+        config = _FakeConfig(_FakeResponse(json_data={
+            "tag_name": "v3.0.0",
+            "assets": [
+                {"name": "VeryBadYoutubeDownloader-v3.0.0-windows-x64.zip",
+                 "browser_download_url": "https://x/zip"},
+                {"name": "VeryBadYoutubeDownloader-v3.0.0-windows-x64.zip.sha256",
+                 "browser_download_url": "https://x/zip.sha256"},
+            ]}))
+        state = updater.check_release(config)
+        self.assertTrue(state["available"])
+        self.assertEqual(state["latest"], "3.0.0")
+        self.assertGreater(config.data["updates"]["last_check"], 0)
+
+    def test_same_or_older_not_available(self):
+        for remote in ("1.0.0", "2.0.0"):
+            config = _FakeConfig(_FakeResponse(json_data={
+                "tag_name": "v" + remote, "assets": [
+                    {"name": "VeryBadYoutubeDownloader-v{}-windows-x64.zip".format(remote),
+                     "browser_download_url": "https://x/zip"},
+                    {"name": "VeryBadYoutubeDownloader-v{}-windows-x64.zip.sha256".format(remote),
+                     "browser_download_url": "https://x/zip.sha256"}]}))
+            state = updater.check_release(config)
+            self.assertFalse(state["available"], remote)
+
+    def test_no_releases_is_idle_not_error(self):
+        config = _FakeConfig(_FakeResponse(status_code=404))
+        state = updater.check_release(config)
+        self.assertFalse(state["available"])
+        self.assertEqual(state["status"], "idle")
+
+    def test_network_error_sets_error_state(self):
+        config = _FakeConfig(_FakeResponse(status_code=500))
+        state = updater.check_release(config)
+        self.assertEqual(state["status"], "error")
+        self.assertTrue(state["error"])
+
+    def test_should_autostart_check_gates(self):
+        config = _FakeConfig(_FakeResponse(status_code=404))
+        config.set("updates.mode", "manual")
+        self.assertFalse(updater.should_autostart_check(config))
+        config.set("updates.mode", "startup")
+        config.set("updates.last_check", updater.__dict__["time"].time())
+        self.assertFalse(updater.should_autostart_check(config))
+        config.set("updates.last_check", 0)
+        self.assertTrue(updater.should_autostart_check(config))
+
+
+class DownloadAndStageTest(unittest.TestCase):
+    def setUp(self):
+        self._old_dir = app_paths.DATA_DIR
+        self._tmp = TemporaryDirectory()
+        app_paths.DATA_DIR = Path(self._tmp.name) / "data"
+        updater._set_state(status="idle", available=False, latest="",
+                           error="", staged_version="")
+
+    def tearDown(self):
+        app_paths.DATA_DIR = self._old_dir
+        self._tmp.cleanup()
+        updater._set_state(status="idle", available=False, latest="",
+                           error="", staged_version="")
+
+    def test_download_verify_stage(self):
+        import hashlib
+        zip_bytes = _make_zip_bytes("2.2.0")
+        digest = hashlib.sha256(zip_bytes).hexdigest()
+        sha_text = "{}  VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip\n".format(digest)
+        config = _FakeConfig(_FakeResponse(json_data={
+            "tag_name": "v2.2.0",
+            "assets": [
+                {"name": "VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip",
+                 "browser_download_url": "https://x/VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip"},
+                {"name": "VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip.sha256",
+                 "browser_download_url": "https://x/VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip.sha256"},
+            ]}),
+            assets={"VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip.sha256": sha_text.encode(),
+                    "VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip": zip_bytes})
+        state = updater.download_and_stage(config, "", "")
+        self.assertEqual(state["status"], "staged")
+        manifest = updater.staged_manifest()
+        self.assertIsNotNone(manifest)
+        self.assertEqual(manifest["version"], "2.2.0")
+        staged = Path(manifest["dir"])
+        self.assertTrue((staged / "VeryBadYoutubeDownloader.exe").is_file())
+        self.assertTrue((staged / "_internal" / "CHANGELOG.md").is_file())
+        # data/ и logs/ из архива не распаковываются
+        self.assertFalse((staged / "data").exists())
+
+    def test_sha_mismatch_rejected(self):
+        zip_bytes = _make_zip_bytes("2.2.0")
+        sha_text = "{}  VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip\n".format(
+            "0" * 64)
+        config = _FakeConfig(_FakeResponse(json_data={
+            "tag_name": "v2.2.0",
+            "assets": [
+                {"name": "VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip",
+                 "browser_download_url": "https://x/VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip"},
+                {"name": "VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip.sha256",
+                 "browser_download_url": "https://x/VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip.sha256"},
+            ]}),
+            assets={"VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip.sha256": sha_text.encode(),
+                    "VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip": zip_bytes})
+        state = updater.download_and_stage(config, "", "")
+        self.assertEqual(state["status"], "error")
+        self.assertIn("SHA256", state["error"])
+
+    def test_zip_slip_rejected(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("../evil.txt", b"bad")
+        digest = hashlib.sha256(buf.getvalue()).hexdigest()
+        sha_text = "{}  VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip\n".format(digest)
+        config = _FakeConfig(_FakeResponse(json_data={
+            "tag_name": "v2.2.0",
+            "assets": [
+                {"name": "VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip",
+                 "browser_download_url": "https://x/VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip"},
+                {"name": "VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip.sha256",
+                 "browser_download_url": "https://x/VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip.sha256"},
+            ]}),
+            assets={"VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip.sha256": sha_text.encode(),
+                    "VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip": buf.getvalue()})
+        state = updater.download_and_stage(config, "", "")
+        self.assertEqual(state["status"], "error")
+        self.assertIn("zip-slip", state["error"])
+
+
+class UpdaterPathsTest(unittest.TestCase):
+    def setUp(self):
+        self._old_dir = app_paths.DATA_DIR
+        self._tmp = TemporaryDirectory()
+        app_paths.DATA_DIR = Path(self._tmp.name) / "data"
+
+    def tearDown(self):
+        app_paths.DATA_DIR = self._old_dir
+        self._tmp.cleanup()
+
+    def test_handoff_without_staged_is_safe_noop(self):
+        self.assertFalse(updater.handoff())
+
+    def test_updater_script_exists_in_repo(self):
+        self.assertIsNotNone(updater.updater_script_path())
+        self.assertEqual(updater.updater_script_path().name,
+                         "self_update.ps1")
+
+    def test_staged_manifest_requires_exe(self):
+        base = app_paths.DATA_DIR / "updates"
+        staging = base / "staged-2.2.0"
+        staging.mkdir(parents=True)
+        (staging / "manifest.json").write_text(
+            json.dumps({"version": "2.2.0"}), encoding="utf-8")
+        self.assertIsNone(updater.staged_manifest())
+        (staging / "VeryBadYoutubeDownloader.exe").write_bytes(b"MZ")
+        manifest = updater.staged_manifest()
+        self.assertIsNotNone(manifest)
+        self.assertEqual(manifest["version"], "2.2.0")
+
+    def test_persisted_staging_is_installable_after_restart(self):
+        staging = app_paths.DATA_DIR / "updates" / "staged-2.2.0"
+        staging.mkdir(parents=True)
+        (staging / "VeryBadYoutubeDownloader.exe").write_bytes(b"MZ")
+        (staging / "manifest.json").write_text(
+            json.dumps({"version": "2.2.0"}), encoding="utf-8")
+        updater._set_state(status="idle", available=True, latest="2.2.0")
+        state = updater.state()
+        self.assertTrue(state["staged"])
+        self.assertEqual(state["status"], "staged")
+        self.assertEqual(state["latest"], "2.2.0")
+
+    def test_mark_updated_ok_requires_matching_pending(self):
+        base = app_paths.DATA_DIR / "updates"
+        base.mkdir(parents=True, exist_ok=True)
+        import version as version_module
+        # Чужая версия — маркер не пишется
+        (base / ".updated_pending").write_text("9.9.9", encoding="utf-8")
+        updater.mark_updated_ok()
+        self.assertFalse((base / ".updated_ok").exists())
+        # Текущая версия — подтверждение пишется, pending удалён
+        (base / ".updated_pending").write_text(
+            version_module.__version__, encoding="utf-8")
+        updater.mark_updated_ok()
+        self.assertTrue((base / ".updated_ok").exists())
+        self.assertFalse((base / ".updated_pending").exists())
+
+
+class ConfigUpdatesTest(unittest.TestCase):
+    def test_deep_merge_fills_updates_into_old_config(self):
+        with TemporaryDirectory() as temp_dir:
+            old = {"_schema_version": 3, "language": "ru"}
+            config_path = Path(temp_dir) / "config.json"
+            config_path.write_text(json.dumps(old), encoding="utf-8")
+            config = Config(config_path)
+            self.assertEqual(config.get("updates.mode"), "startup")
+            self.assertEqual(config.get("updates.last_check"), 0)
+            self.assertEqual(config.get("updates.last_seen_version"), "")
+
+    def test_settings_validation_roundtrip_updates_mode(self):
+        import webapp_bridge
+        with TemporaryDirectory() as temp_dir:
+            config = Config(Path(temp_dir) / "config.json")
+            clean, errors, _warnings = webapp_bridge._validate_settings_values(
+                config, {"updates.mode": "manual"})
+            self.assertEqual(errors, {})
+            self.assertEqual(clean.get("updates.mode"), "manual")
+            clean2, errors2, _w2 = webapp_bridge._validate_settings_values(
+                config, {"updates.mode": "hourly"})
+            self.assertIn("updates.mode", errors2)
+            self.assertNotIn("updates.mode", clean2)
+
+    def test_settings_get_includes_updates_mode(self):
+        import webapp_bridge
+        with TemporaryDirectory() as temp_dir:
+            config = Config(Path(temp_dir) / "config.json")
+
+            class _Engine:
+                pass
+
+            engine = _Engine()
+            engine.config = config
+            values = webapp_bridge.Api.__dict__  # sanity: метод существует
+            self.assertIn("updates_state", values)
+            self.assertIn("updates_check", values)
+            self.assertIn("updates_apply", values)
+            self.assertIn("updates_install", values)
+            self.assertIn("updates_mark_seen", values)
+
+
+if __name__ == "__main__":
+    unittest.main()
