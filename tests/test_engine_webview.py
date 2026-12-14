@@ -325,6 +325,47 @@ class IsolatedWebEngineTest(unittest.TestCase):
         self.assertTrue(all(not path.exists() for path in abandoned))
         self.assertTrue(all(path.exists() for path in keep))
 
+    def test_repair_retry_restores_queue_and_rate_limit(self):
+        engine = DownloadEngine(self.config)
+        source = self.task(status="completed")
+        source.file_path = str(self.root / "source.mp4")
+        Path(source.file_path).write_bytes(b"source")
+        engine.tasks[source.video_id] = source
+        with patch.object(engine, "start_worker"):
+            engine.repair_task(source.video_id, "video")
+            task = engine.tasks[source.video_id + "::repair"]
+            for status in ("cancelled", "pending"):
+                task.cancel()
+                task.status = status
+                task.queued = False
+                self.assertTrue(engine.repair_task(source.video_id, "video"))
+                self.assertTrue(task.queued)
+                self.assertFalse(task._stop_event.is_set())
+        task.status = "downloading"
+        task.media_stage = "checking"
+        worker = Downloader(task, self.config, None, pause_queue=engine.pause_all)
+        with patch.object(worker, "_repair_video", side_effect=DownloadError("HTTP Error 429")):
+            worker.run()
+        self.assertEqual(engine.pause_reason, "youtube_rate_limit")
+        self.assertEqual(task.status, "paused")
+        self.assertEqual(task.media_stage, "")
+
+    def test_removed_repair_cannot_publish(self):
+        engine = DownloadEngine(self.config)
+        source = self.task(status="completed")
+        source.file_path = str(self.root / "source.mp4")
+        original = Path(source.file_path)
+        original.write_bytes(b"source")
+        engine.tasks[source.video_id] = source
+        with patch.object(engine, "start_worker"):
+            engine.repair_task(source.video_id, "video")
+        task = engine.tasks.pop(source.video_id + "::repair")
+        result = self.root / "result.mp4"
+        result.write_bytes(b"candidate")
+        with self.assertRaises(OSError):
+            engine._publish_repair(task, source, result, original)
+        self.assertEqual(original.read_bytes(), b"source")
+
     def test_failed_repair_is_requeued_using_same_task(self):
         engine = DownloadEngine(self.config)
         source = self.task(status="completed")

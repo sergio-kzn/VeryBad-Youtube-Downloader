@@ -425,20 +425,12 @@ var Dialogs = (function () {
   // --- Диалог плана ремонта («Исправить») --------------------------------
   // Формулировки используются во всех диалогах приложения.
   function showRepairPlan(videoId, res) {
-    var kind = (res && res.kind) === 'both' ? 'both'
-      : ((res && res.kind) === 'audio' ? 'audio' : 'video');
-    var t = Store.get(videoId);
-    var probeText = (res && res.probe_text) || '';
-    var msg;
-    if (kind === 'both') {
-      msg = I18n.t('Проверка нашла повреждение в ОБОИХ потоках:\n\n{}\n\nДокачать один поток нельзя — целого нет. План:\n1. Файл удалится с диска;\n2. Видео скачается заново целиком (выбранное качество\n   и аудиодорожка сохранятся);\n3. Потребуется трафик на весь файл.')
-        .replace('{}', probeText);
-    } else {
-      msg = I18n.t('Проверка нашла обрыв потока в скачанном файле:\n\n{}\n\nПлан исправления:\n1. В очередь встанет служебная задача «{} — исправление»;\n2. Будет докачан только {}-поток (аудио уже цело в файле);\n3. Файл пересоберётся без перекодирования и заменится.\n\nТребуется трафик: только недостающий поток.')
-        .replace('{}', probeText)
-        .replace('{}', (t && t.title) || videoId)
-        .replace('{}', I18n.t(kind === 'audio' ? 'аудио' : 'видео'));
-    }
+    var kind = res && res.kind;
+    if (kind !== 'video' && kind !== 'audio') return showRepairError('repair_not_available');
+    var plan = kind === 'video'
+      ? I18n.t('Очередь запросит индекс и повреждённые фрагменты видео. Аудио останется из файла. Если источник не совпадёт, ремонт остановится.')
+      : I18n.t('Очередь скачает аудиодорожку и сохранит видео из файла.');
+    var msg = [res.probe_text, plan, I18n.t('Замена только после проверки видео и звука.')].join('\n\n');
     Dialogs.confirm(I18n.t('Исправление файла'), msg).then(function (ok) {
       if (!ok) return;
       Api.context_action(videoId, 'probe_repair_go', true, kind).then(function (res2) {

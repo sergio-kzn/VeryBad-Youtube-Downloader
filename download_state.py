@@ -50,6 +50,7 @@ SERIALIZABLE_FIELDS = (
     "repair_audio_only",
     "repair_source_id",
     "repair_source_path",
+    "repair_identity",
     "repair_feedback_code",
     # Задача-копия того же видео («Добавить ещё раз»): id исходной задачи.
     "copy_of",

@@ -82,6 +82,13 @@ jobs:
             requirements-build.txt
       - name: Install dependencies
         run: python -m pip install -r requirements-build.txt
+      - name: Prepare FFmpeg for synthetic media tests
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --yes --no-progress
+          }
+          ffmpeg -version
       - name: Run regression tests
         run: python -B -m unittest discover -s tests -v
 

@@ -565,6 +565,11 @@ var Table = (function () {
       pLine(td, statsLine(t), 'pDim');
       pLine(td, I18n.t('Общее: {:.0f}%').replace('{:.0f}', Math.round(pct)));
     } else {
+      if (t.media_stage) {
+        pLine(td, t.media_stage);
+        if (t.total_bytes && t.video_id.endsWith('::repair'))
+          pLine(td, Cards.formatSize(t.downloaded_bytes || 0) + ' / ' + Cards.formatSize(t.total_bytes), 'pDim');
+      }
       // Заголовок: общий процент + полоса
       if (status === 'paused')
         pLine(td, I18n.t('Пауза — общее {:.0f}%').replace('{:.0f}', Math.round(pct)));
@@ -898,7 +903,7 @@ var Table = (function () {
         t.total_bytes, t.downloaded_bytes, t.eta_seconds, t.elapsed,
         t.attempt_count, t.marking_youtube, t.marking_left, t.marking_stage,
         t.watched_on_youtube, t.watched_account, t.mark_error,
-        t.mark_cancelled, t.probe_state, t.probe_text, t.probe_repairable,
+        t.media_stage, t.mark_cancelled, t.probe_state, t.probe_text, t.probe_repairable,
         t.repair_feedback_code,
         t.deletion_queued,
         // Обратный отсчёт (эфир/повтор) должен тикать раз в секунду

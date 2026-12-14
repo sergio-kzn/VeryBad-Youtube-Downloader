@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import struct
 import tempfile
 import threading
 import time
@@ -23,6 +24,7 @@ from download_statuses import is_metadata_missing
 from site_limit import site_limiter
 import app_paths
 import app_logger
+import media_repair
 from config import FILENAME_TEMPLATE_VARIABLES
 from vot_client import VotClient, VotError, write_srt_atomic
 
@@ -570,6 +572,8 @@ class DownloadTask:
         self.download_directory = ""
         self.filename_date = datetime.now().strftime(_get_system_date_format())
         self.filename_metadata = {}
+        self.media_stage = ""
+        self.repair_identity = None
         self.repair_video_only = False
         self.repair_audio_only = False
         self.repair_source_id = ""
@@ -1301,7 +1305,10 @@ class DownloadEngine:
                         tag = task.video_id.replace("::", "-")
                         base = f"{base} [{tag}]"
                     task.download_base = base
+                source_task = self.tasks.get(task.repair_source_id)
                 downloader = Downloader(task, self.config, self._on_complete, resume=resume,
+                                        publish_repair=lambda result, path: self._publish_repair(
+                                            task, source_task, result, path),
                                         task_completed=self._task_completed_bridge,
                                         speed_controller=self.speed_controller,
                                         merge_lock=self._merge_lock,
@@ -2047,17 +2054,22 @@ class DownloadEngine:
         """Диагноз файла для диалога «Исправить» (прокси на Downloader)."""
         return Downloader.analyze_repair(file_path)
 
-    def repair_task(self, video_id: str, mode: str) -> bool:
-        """Запустить ремонт скачанного файла («Исправить» из проверки).
+    def _publish_repair(self, task, source, result, path):
+        """Only the current worker can publish to its original queue entry."""
+        with self._lock:
+            if (self.tasks.get(task.video_id) is not task or source is None
+                    or self.tasks.get(task.repair_source_id) is not source
+                    or source.status != "completed" or source.file_path != str(path)
+                    or task._stop_event.is_set() or task.is_paused()
+                    or media_repair.local_identity(path) != task.repair_identity):
+                raise OSError(tr("Исходный файл изменился"))
+            os.replace(result, path)
+            task._published_source = source
 
-        mode: 'video' — докачать видео-поток (аудио в файле цело),
-        'audio' — докачать аудио-поток (видео цело). Механика: создаётся
-        служебная задача (ключ '<id>::repair') со схемой outtmpl
-        '[repair-N]', которая качает ТОЛЬКО недостающий поток; после
-        загрузки _repair_finalize ремиксит его с целым потоком из
-        исходного файла (копирование, без перекодирования) и атомарно
-        заменяет файл. Исходная задача остаётся completed в списке.
-        """
+    def repair_task(self, video_id: str, mode: str) -> bool:
+        """Queue video ranges or an audio-only donor for a completed file."""
+        if mode not in ("video", "audio"):
+            return False
         with self._lock:
             src = self.tasks.get(video_id)
             if not src or src.status != "completed":
@@ -2066,52 +2078,44 @@ class DownloadEngine:
             if not src_path or not Path(src_path).is_file():
                 return False
             key = f"{video_id}::repair"
-            existing = self.tasks.get(key)
-            if existing is not None:
-                # Active/queued repairs are idempotent. Failed repairs reuse
-                # their output base so yt-dlp can safely continue its own part.
-                if existing.status in ("pending", "downloading", "retrying"):
+            try:
+                identity = media_repair.local_identity(Path(src_path))
+            except OSError:
+                return False
+            task = self.tasks.get(key)
+            if task is not None:
+                if (task.status in ("downloading", "retrying")
+                        or (task.status == "pending" and task.queued)):
                     return True
-                if existing.status not in ("error", "cancelled"):
+                if (task.status not in ("error", "cancelled", "pending")
+                        or (task._thread and task._thread.is_alive())):
                     return False
-                existing.status = "pending"
-                existing.queued = True
-                existing.error_message = ""
-                existing.repair_video_only = mode == "video"
-                existing.repair_audio_only = mode == "audio"
-                existing.repair_source_id = video_id
-                existing.repair_source_path = src_path
-                src.repair_feedback_code = ""
-
-                if mode == "audio":
-                    existing.audio_only_lang = getattr(
-                        src, "audio_only_lang", "") or ""
-                task = existing
+                task._stop_event.clear()
+                task._pause_event.set()
+                task.status = "pending"
+                task.error_message = task.media_stage = ""
+                task.url = src.url
+                task.duration = src.duration
             else:
                 task = DownloadTask(
-                video_id=key,
-                url=src.url,
-                title=src.title,
-                author=src.author,
-                duration=src.duration,
-                thumbnail=src.thumbnail,
-                qualities=list(src.qualities or []),
-                status="pending",
-                channel_url=src.channel_url or "",
-                subscriber_count=src.subscriber_count or 0,
-                channel_avatar_url=src.channel_avatar_url or "",
-            )
+                    video_id=key, url=src.url, title=src.title, author=src.author,
+                    duration=src.duration, thumbnail=src.thumbnail,
+                    qualities=list(src.qualities or []), status="pending",
+                    channel_url=src.channel_url or "",
+                    subscriber_count=src.subscriber_count or 0,
+                    channel_avatar_url=src.channel_avatar_url or "",
+                )
             task.selected_quality = src.selected_quality or ""
             task.audio_tracks = src.audio_tracks or []
             task.audio_sizes = getattr(src, "audio_sizes", None) or []
             task.selected_audio_language = getattr(
                 src, "selected_audio_language", "") or ""
-            if mode == "video":
-                task.repair_video_only = True
-            else:
-                task.repair_audio_only = True
+            task.repair_video_only = mode == "video"
+            task.repair_audio_only = mode == "audio"
+            if task.repair_audio_only:
                 task.audio_only_lang = getattr(src, "audio_only_lang", "") or ""
             # Связь с исходником: где файл и какую задачу обновлять.
+            task.repair_identity = identity
             task.repair_source_path = src_path
             task.repair_source_id = video_id
             src.repair_feedback_code = ""
@@ -3285,6 +3289,7 @@ class DownloadEngine:
                 task.download_directory = data.get("download_directory") or ""
                 task.filename_date = data.get("filename_date") or task.filename_date
                 task.filename_metadata = data.get("filename_metadata") or {}
+                task.repair_identity = data.get("repair_identity")
                 task.repair_video_only = bool(data.get("repair_video_only"))
                 task.repair_audio_only = bool(data.get("repair_audio_only"))
                 task.repair_source_id = data.get("repair_source_id") or ""
@@ -3440,12 +3445,13 @@ class Downloader:
     def __init__(self, task: DownloadTask, config, on_complete: Callable, resume: bool = False,
                  task_completed=None, speed_controller: Optional["SharedSpeedController"] = None,
                  merge_lock: Optional[threading.Lock] = None,
-                 pause_queue: Optional[Callable] = None):
+                 pause_queue: Optional[Callable] = None, publish_repair=None):
         self.task = task
         self.config = config
         self.on_complete = on_complete
         self.resume = resume
         self._pause_queue = pause_queue
+        self._publish_repair = publish_repair or os.replace
         # Замок слияния движка: merge не идёт у двух задач одновременно.
         self._merge_lock = merge_lock
         self._merge_lock_held = False
@@ -3516,19 +3522,15 @@ class Downloader:
         # добавляется к bestaudio с откатом к оригиналу (см. _dub_variants).
         audio_lang = self._get_audio_language()
         if getattr(self.task, 'repair_video_only', False):
-            # Режим «Исправить»: докачать ТОЛЬКО видео-поток. Аудио уже
-            # лежит в готовом файле — оно не теряется, а вливается на
-            # этапе ремикса (_repair_remux). Архив не трогаем: у yt-dlp
-            # видео может числиться скачанным.
+            # Metadata only. _repair_video never calls YoutubeDL.download().
             opts.pop('download_archive', None)
-            opts['format'] = self._dub_variants(
-                "bestvideo[height>=1080]/bestvideo/best", audio_lang)
+            opts['format'] = "bestvideo"
         elif getattr(self.task, 'repair_audio_only', False):
             # Режим «Исправить»: докачать ТОЛЬКО аудио-поток (видео цело).
             opts.pop('download_archive', None)
             lang = str(self.task.audio_only_lang or audio_lang or '')
             fmt = (f"bestaudio[language^{lang}]/bestaudio"
-                   if lang else "bestaudio/best")
+                   if lang else "bestaudio")
             opts['format'] = fmt
         elif getattr(self.task, 'audio_only', False):
             # Отдельный файл дорожки: ТОЛЬКО аудио, без видео и слияния.
@@ -3923,6 +3925,17 @@ class Downloader:
         if d.get('postprocessor') != 'Merger':
             return
         if d['status'] == 'started':
+            self._stage(tr("Идёт проверка перед сборкой…"))
+            try:
+                media_repair.before_merge(d.get("info_dict") or {}, self._check_media_stop)
+            except (media_repair.RepairError, OSError):
+                # yt-dlp treats finished .fNNN files as complete. On an explicit
+                # retry isolate them without deleting or renaming either input.
+                if not self.task.is_paused() and not self.task._stop_event.is_set():
+                    self.task.download_base = f"{self.task.download_base[:150]} [{uuid4().hex[:12]}]"
+                raise
+            finally:
+                self._stage("")
             # Один merge за раз: ждём замок движка, реагируя на стоп/паузу,
             # чтобы задача не висла в ожидании без выхода.
             if self._merge_lock is not None and not self._merge_lock_held:
@@ -4320,19 +4333,24 @@ class Downloader:
             return
         # 4. Замена исходника + донора, обновление задачи-источника.
         try:
+            media_repair.verify(tmp_out, self.task.duration, check=self._check_media_stop,
+                                stage=self._stage)
+            self._check_media_stop()
             current_stat = source.stat()
             if (source_stat.st_mtime_ns, source_stat.st_size, source_stat.st_ino) != (
                     current_stat.st_mtime_ns, current_stat.st_size, current_stat.st_ino):
                 raise OSError("Source changed during repair")
-            os.replace(tmp_out, source)
-        except OSError as e:
+            self._publish_repair(tmp_out, source)
+        except (OSError, media_repair.RepairError) as e:
+            self._stage("")
             try:
                 tmp_out.unlink(missing_ok=True)
             except OSError:
                 pass
             logger.error("[repair] замена файла не удалась: %s", e)
             self.task.status = "error"
-            self.task.error_message = tr("Ремонт не удался: замена файла")
+            self.task.error_message = (str(e) if isinstance(e, media_repair.RepairError)
+                                       else tr("Ремонт не удался: замена файла"))
             self.task.timer_stop()
             self.task._attempt_open = False
             if self.task_completed:
@@ -4342,16 +4360,93 @@ class Downloader:
             donor.unlink(missing_ok=True)
         except OSError:
             logger.warning("Не удалось удалить поток ремонта %s", donor, exc_info=True)
+        self._repair_success()
+
+    def _repair_success(self):
+        self.task.media_stage = ""
         # 5. Задача-источник: обратно в completed, путь тот же.
         src_id = getattr(self.task, "repair_source_id", "") or ""
         logger.info("[repair] файл восстановлен: %s (источник %s)",
-                    src_path, src_id)
+                    self.task.repair_source_path, src_id)
         self.task.status = "completed"
         self.task.progress = 100.0
         self.task.timer_stop()
         self.task._attempt_open = False
         if self.task_completed:
             self.task_completed.emit(self.task.video_id, "repair_done")
+
+    def _check_media_stop(self):
+        if self.task._stop_event.is_set() or self.task.is_paused():
+            raise media_repair.RepairError(tr("Проверка отменена"))
+
+    def _stage(self, text):
+        self.task.media_stage = text
+
+    def _repair_video(self, opts):
+        task = self.task
+        source = Path(task.repair_source_path)
+        identity = media_repair.local_identity(source)
+        if source.is_symlink() or identity != task.repair_identity:
+            raise media_repair.RepairError(tr("Исходный файл изменился"))
+        self._stage(tr("Ремонт видео · проверка индекса…"))
+        task.segment_count = 1
+        task.segment_downloaded = task.downloaded_bytes = 0
+        task.progress = 0
+        idx = media_repair.video_index(source)
+
+        def plan(size, resumed):
+            task.segment_total = task.total_bytes = size
+            self._stage(tr("Ремонт видео · продолжение .part") if resumed
+                        else tr("Ремонт видео · без продолжения"))
+
+        def charge(count):
+            if self._speed_controller:
+                self._speed_controller.on_bytes(count)
+            task.downloaded_bytes += count
+            task.segment_downloaded = task.downloaded_bytes
+            task.segment_progress = 100*task.downloaded_bytes/task.total_bytes
+            task.progress = min(99, task.segment_progress)
+            self._check_media_stop()
+
+        with tempfile.TemporaryDirectory(dir=source.parent, prefix=".repair-",
+                                         ignore_cleanup_errors=True) as directory:
+            work = Path(directory)
+            cleanup = []
+            output = work / "result.mp4"
+            while not site_limiter.acquire(timeout=0.25):
+                self._check_media_stop()
+            try:
+                self._check_media_stop()
+                with _ArchiveYoutubeDL(opts) as client:
+                    info = client.extract_info(task.url, download=False)
+                    media_repair.require(info["id"] == _youtube_video_id(task.url)[1])
+                    frames, assemble = media_repair.prepare(
+                        client, info, source, idx, work, charge, plan, task.duration,
+                        cleanup=cleanup, check=self._check_media_stop)
+            finally:
+                site_limiter.release()
+            self._check_media_stop()
+            self._stage(tr("Ремонт видео · сборка…"))
+            if self._merge_lock:
+                while not self._merge_lock.acquire(timeout=0.25):
+                    self._check_media_stop()
+            try:
+                assemble(output)
+            finally:
+                if self._merge_lock:
+                    self._merge_lock.release()
+            self._check_media_stop()
+            media_repair.verify(output, task.duration, frames, self._check_media_stop, self._stage)
+            self._check_media_stop()
+            if identity != media_repair.local_identity(source):
+                raise media_repair.RepairError(tr("Исходный файл изменился"))
+            self._publish_repair(output, source)
+        for path in cleanup:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("Не удалось убрать фрагмент ремонта %s", path)
+        self._repair_success()
 
     def run_repair_analysis(self) -> Optional[dict]:
         """Диагноз для UI: анализ файла задачи-источника."""
@@ -4571,6 +4666,9 @@ class Downloader:
                 quality = self.task.selected_quality or "auto"
 
                 opts = self._get_ydl_opts(quality)
+                if self.task.repair_video_only:
+                    self._repair_video(opts)
+                    break
 
                 base_filename = download_base_name(self.task, self.config)
                 is_repair = self.task.repair_video_only or self.task.repair_audio_only
@@ -4708,6 +4806,7 @@ class Downloader:
 
             except Exception as e:
                 error_msg = str(e)
+                self._stage("")
                 # Маркер проверки целостности: срезаем, чтобы в UI ушёл
                 # чистый текст, а ветка ниже узнала перезапуск.
                 is_integrity_fail = error_msg.startswith("integrity: ")
@@ -4749,7 +4848,8 @@ class Downloader:
                     "[attempt] traceback:\n%s",
                     traceback.format_exc(),
                 )
-                self._log_partial_state(base_filename, "error")
+                if base_filename:
+                    self._log_partial_state(base_filename, "error")
 
                 pause_reason = _youtube_queue_pause_reason(error_msg)
                 if pause_reason and self._pause_queue is not None:
@@ -4757,6 +4857,18 @@ class Downloader:
                     self._pause_queue(reason=pause_reason)
                     if self._download_checkpoint():
                         break
+
+                if self.task.repair_video_only or isinstance(e, media_repair.RepairError):
+                    if isinstance(e, (struct.error, IndexError)):
+                        error_msg = tr("Неверный индекс MP4")
+                    self.task.error_message = error_msg[:200]
+                    self.task.status = "error"
+                    self.task.timer_stop()
+                    self.task._attempt_open = False
+                    logger.warning("Media check failed: %s", error_msg[:200])
+                    if self.task_completed:
+                        self.task_completed.emit(self.task.video_id, "error")
+                    break
 
                 # HTTP 416 «Requested range not satisfiable» = временный файл
                 # не соответствует удалённому (обычно .part уже полный, но не

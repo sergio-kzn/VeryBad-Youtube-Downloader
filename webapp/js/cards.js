@@ -306,7 +306,7 @@ var Cards = (function () {
       task.speed, task.eta_seconds, task.error_message, task.last_error, task.title,
       task.author, task.subscriber_count, task.channel_avatar_url,
       task.channel_url, task.thumbnail, task.probe_state, task.probe_text,
-      task.probe_repairable, task.repair_feedback_code, task.file_missing,
+      task.media_stage, task.downloaded_bytes, task.total_bytes, task.probe_repairable, task.repair_feedback_code, task.file_missing,
       task.marking_youtube, task.marking_left, task.marking_stage,
       task.mark_error, task.mark_cancelled,
       task.watched_on_youtube, task.deletion_queued, task.audio_only,
@@ -406,7 +406,10 @@ var Cards = (function () {
 
     // Мета-строка: статус · прогресс-детали (длительность — пилюлей на превью)
     var parts = [];
-    parts.push(statusText(task));
+    parts.push(task.media_stage || statusText(task));
+    if (task.media_stage && task.total_bytes && task.video_id.endsWith('::repair')) {
+      parts.push(formatSize(task.downloaded_bytes || 0) + ' / ' + formatSize(task.total_bytes));
+    }
     var extra = progressMeta(task);
     if (extra) parts.push(extra);
     var errorText = task.error_message || task.last_error || '';

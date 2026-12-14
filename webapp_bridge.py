@@ -20,6 +20,7 @@ import urllib.request
 from pathlib import Path
 
 import app_paths
+import media_repair
 import theme as app_theme
 import notifications2
 from config import Config, FILENAME_TEMPLATE_VARIABLES
@@ -57,7 +58,7 @@ _SNAPSHOT_FIELDS = (
     "session_expired", "age_restricted", "file_missing",
     "quality_refresh_pending", "copy_of", "download_directory",
     "deletion_queued",
-    "probe_state", "probe_text", "mark_cancelled", "repair_feedback_code",
+    "media_stage", "probe_state", "probe_text", "mark_cancelled", "repair_feedback_code",
     # Волна 3b: таблица и контекстное меню
     "channel_url", "extra_info_loaded",
     "view_count", "probe_repairable", "probe_repair_kind", "subtitles_only",
@@ -432,7 +433,7 @@ def _signature(data: dict) -> tuple:
         round((data.get("file_size") or 0) / (1024 * 1024)),
         data.get("channel_url"), data.get("extra_info_loaded"),
         data.get("view_count"),
-        data.get("probe_state"), data.get("probe_text"),
+        data.get("media_stage"), data.get("probe_state"), data.get("probe_text"),
         data.get("probe_repairable"), data.get("probe_repair_kind"),
         data.get("repair_feedback_code"),
         data.get("subtitles_downloaded"), data.get("subtitles_available"),
@@ -2204,8 +2205,11 @@ class Api:
                 or not getattr(task, "probe_repairable", False)):
             return "repair_not_available"
         mode = getattr(task, "probe_repair_kind", "") or ""
-        if mode not in ("video", "audio", "both"):
+        if mode not in ("video", "audio"):
             return "repair_not_available"
+        identity = getattr(task, "probe_file_identity", None)
+        if identity and not Api._probe_token_valid(dict(identity, video_id=task.video_id), task):
+            return "repair_diagnosis_changed"
         if requested_kind is not None and requested_kind != mode:
             return "repair_diagnosis_changed"
         return ""
@@ -2217,7 +2221,7 @@ class Api:
                 or not getattr(task, "probe_repairable", False)
                 or getattr(task, "probe_state", "") != "error"
                 or getattr(task, "probe_repair_kind", "")
-                not in ("video", "audio", "both")):
+                not in ("video", "audio")):
             return False
         path = getattr(task, "file_path", "") or ""
         return bool(path) and Path(path).is_file()
@@ -2395,10 +2399,6 @@ class Api:
             except Exception as exc:
                 return {"ok": False, "error": str(exc)}
         if action == "probe_repair":
-            # Ремонт НЕ стартует молча: вернуть данные для диалога плана
-            # kind both решается на probe_repair_go — на уровне
-            # repair_task «both» означает докачку аудио; здесь
-            # полная перекачка выполняется только после подтверждения.
             refusal = self._repair_refusal_code(task)
             if refusal:
                 return {"ok": False, "code": refusal}
@@ -2410,16 +2410,10 @@ class Api:
                 "probe_text": getattr(task, "probe_text", "") or "",
             }
         if action == "probe_repair_go":
-            # kind both → полная перекачка, video/audio →
-            # докачка недостающего потока. Отказ в диалоге = вызова нет.
             refusal = self._repair_refusal_code(task, kind)
             if refusal:
                 return {"ok": False, "code": refusal}
             mode = task.probe_repair_kind
-            if mode == "both":
-                if not engine.re_download_task(video_id, auto_start=True):
-                    return {"ok": False, "code": "repair_start_failed"}
-                return {"ok": True}
             if not engine.repair_task(video_id, mode):
                 return {"ok": False, "code": "repair_start_failed"}
             return {"ok": True}
@@ -3371,9 +3365,6 @@ class Api:
         from i18n import tr
         bridge = self._bridge
         ffmpeg = app_paths.ffmpeg_executable()
-        if not ffmpeg or not Path(ffmpeg).is_file():
-            emit(False, tr("ffmpeg не найден"))
-            return
 
         def ffmpeg_lines(stream):
             pending = b""
@@ -3474,7 +3465,7 @@ class Api:
                 task.probe_repairable = (
                     task.status == "completed" and not ok
                     and bool(getattr(task, "file_path", ""))
-                    and kind in ("video", "audio", "both"))
+                    and kind in ("video", "audio"))
                 task.probe_repair_kind = kind
                 task.probe_file_identity = {
                     "path": token["path"], "size": token["size"],
@@ -3491,6 +3482,9 @@ class Api:
 
         if not ffmpeg:
             emit(False, tr("ffmpeg не найден"))
+            return
+        if media_repair.damaged_index(path):
+            emit(False, tr("Повреждён индекс видео. Звук проверим при ремонте."), "video")
             return
         try:
             total = container_duration(path)
@@ -3518,12 +3512,12 @@ class Api:
         a_err, a_t = a.get("error"), a.get("time_s", 0.0)
         total = container_duration(path)
         total_str = fmt_time(total) if total else "?"
-        v_broken = bool(v_err) or (total and v_t < total * 0.9)
-        a_broken = bool(a_err) or (total and a_t < total * 0.9)
+        v_broken = bool(v_err) or (total and v_t < total - 0.5)
+        a_broken = bool(a_err) or (total and a_t < total - 0.5)
 
         # Классическая порча «обрезанное видео в слитном файле»
-        if not v_err and not a_err and total and v_t < total * 0.9:
-            if v_t < max(a_t, total) * 0.9:
+        if v_broken and not a_broken and not v_err and total:
+            if v_t < max(a_t, total) - 0.5:
                 emit(False, tr("Видео обрывается на {}, звук цел до {}").format(
                     fmt_time(v_t), fmt_time(max(a_t, total))), "video")
                 return
@@ -3536,16 +3530,16 @@ class Api:
         if v_err:
             parts.append(tr("видео: ошибка на {} — {}").format(
                 fmt_time(v_t), v_err[:60]))
-        elif total and v_t < total * 0.9:
+        elif total and v_t < total - 0.5:
             parts.append(tr("видео обрывается на {} (без сообщения об "
                             "ошибке)").format(fmt_time(v_t)))
         if a_err:
             parts.append(tr("аудио: ошибка на {} — {}").format(
                 fmt_time(a_t), a_err[:60]))
-        elif total and a_t >= total * 0.9:
+        elif total and a_t >= total - 0.5:
             parts.append(tr("аудио цело до {}").format(
                 fmt_time(max(a_t, total))))
-        elif total and a_t < total * 0.9:
+        elif total and a_t < total - 0.5:
             parts.append(tr("аудио обрывается на {} (без сообщения об "
                             "ошибке)").format(fmt_time(a_t)))
         if parts:
@@ -3721,14 +3715,17 @@ class Bridge:
         task = self._engine.tasks.get(vid)
         if task is None:
             return
+        from i18n import tr
         if status == "repair_done" and isinstance(vid, str) and vid.endswith("::repair"):
             src_id = vid[:-len("::repair")]
             with self._engine._lock:
                 self._engine.tasks.pop(vid, None)
                 source = self._engine.tasks.get(src_id)
-                if source is not None:
-                    source.probe_state = ""
-                    source.probe_text = ""
+                if source is not None and source is getattr(task, "_published_source", source):
+                    source.probe_state = "ok"
+                    source.probe_text = tr("Файл исправлен. Видео и звук проверены")
+                    source.probe_repair_kind = ""
+                    source.probe_file_identity = Api._make_probe_token(source)
                     source.probe_repairable = False
                     source.repair_feedback_code = ""
             self._engine.save_state()
@@ -3745,8 +3742,6 @@ class Bridge:
             if source is not None:
                 self._engine.save_state()
                 self._push_snapshot(force=True)
-        import i18n
-        tr = i18n.tr
         if status == "completed":
             stats = tr("Время: {} · попыток: {}").format(
                 _fmt_elapsed(task.timer_elapsed()),

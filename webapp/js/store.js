@@ -14,6 +14,11 @@ var Store = (function () {
   }
 
   function onEngineEvent(event, payload) {
+    if (event === 'task_completed' && payload && payload.status === 'repair_done') {
+      tasks.delete(payload.video_id);
+      notify();
+      return;
+    }
     // Ключ состояния — payload.task.video_id, не id события
     var task = payload && payload.task;
     if (task && task.video_id) {
