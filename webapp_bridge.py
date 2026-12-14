@@ -2977,7 +2977,11 @@ class Api:
         # не запускается (веб-версия не имеет отдельной очереди — каждый
         # mark_and_delete запускает один marker.mark()).
         if should_delete:
-            self._delete_files([video_id])
+            deletion = self._delete_files([video_id])
+            if not deletion.get("ok", False):
+                self._bridge._js_call(
+                    "window.Dialogs && window.Dialogs.toast(window.I18n.t(%s))"
+                    % _json("Отмечено просмотренным, но файл не удалось удалить."))
         self._bridge._push_snapshot(force=True)
         marker = getattr(self._bridge, "_marker2", None)
         if marker is not None:

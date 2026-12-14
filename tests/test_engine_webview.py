@@ -357,6 +357,57 @@ class IsolatedWebEngineTest(unittest.TestCase):
         self.assertNotIn("download_archive", options)
         self.assertEqual(repair_part.read_bytes(), b"repair-partial")
 
+    def test_mark_and_delete_failure_shows_localized_toast_and_keeps_task(self):
+        engine = DownloadEngine(self.config)
+        task = self.task(status="completed")
+        task.file_path = str(self.root / "missing.mp4")
+        engine.tasks[task.video_id] = task
+        engine.save_state = Mock()
+        bridge = SimpleNamespace(
+            _engine=engine, _deletion_after_mark={task.video_id},
+            _deletion_snapshots={}, _notifications=SimpleNamespace(notify=Mock()),
+            _js_call=Mock(), _push_snapshot=Mock(), _queue_status_meta=Mock(),
+            _marker2=None,
+        )
+        api = Api(bridge)
+        with patch.object(engine, "remove_archive_entry") as remove_archive:
+            api._yt2_finished(task.video_id, True, "", "test-account")
+        self.assertTrue(task.watched_on_youtube)
+        self.assertIn(task.video_id, engine.tasks)
+        remove_archive.assert_not_called()
+        engine.save_state.assert_called_once()
+        bridge._push_snapshot.assert_called_once_with(force=True)
+        self.assertTrue(any("Dialogs.toast" in call.args[0]
+                            for call in bridge._js_call.call_args_list))
+        locales = json.loads((Path(__file__).parents[1] / "locales/en.json")
+                             .read_text(encoding="utf-8"))
+        self.assertIn("Отмечено просмотренным, но файл не удалось удалить.",
+                      locales)
+
+    def test_mark_and_delete_success_removes_file_without_failure_toast(self):
+        engine = DownloadEngine(self.config)
+        task = self.task(status="completed")
+        file_path = self.root / "completed.mp4"
+        file_path.write_bytes(b"fixture")
+        task.file_path = str(file_path)
+        engine.tasks[task.video_id] = task
+        engine.save_state = Mock()
+        bridge = SimpleNamespace(
+            _engine=engine, _deletion_after_mark={task.video_id},
+            _deletion_snapshots={}, _notifications=SimpleNamespace(notify=Mock()),
+            _js_call=Mock(), _push_snapshot=Mock(), _queue_status_meta=Mock(),
+            _marker2=None,
+        )
+        api = Api(bridge)
+        with patch.object(engine, "remove_archive_entry") as remove_archive:
+            api._yt2_finished(task.video_id, True, "", "test-account")
+        self.assertFalse(file_path.exists())
+        self.assertNotIn(task.video_id, engine.tasks)
+        remove_archive.assert_called_once_with(task.video_id)
+        self.assertEqual(engine.save_state.call_count, 2)
+        self.assertFalse(any("Dialogs.toast" in item.args[0]
+                             for item in bridge._js_call.call_args_list))
+
     def test_delete_files_preserves_task_and_archive_when_target_missing(self):
         engine = DownloadEngine(self.config)
         task = self.task(status="completed")

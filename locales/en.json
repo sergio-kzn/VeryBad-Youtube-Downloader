@@ -875,6 +875,7 @@
   "Действует: без ограничения": "Current limit: none",
   "макс: {}": "max: {}",
   "Отметка просмотра": "Watch status",
+  "Отмечено просмотренным, но файл не удалось удалить.": "Marked as watched, but the file could not be deleted.",
   " (диалог)": " (dialog)",
   " (из буфера)": " (from clipboard)",
   "Открыть видео в скрытом браузере и досмотреть до конца\n(без звука)": "Open the video in a hidden browser and play it to the end\n(without sound)",
