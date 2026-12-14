@@ -26,8 +26,10 @@ meson setup "$work/dav1d-build" "$work/dav1d-$dav1d_version" \
     --default-library=static -Denable_tools=false -Denable_tests=false
 meson compile -C "$work/dav1d-build"
 meson install -C "$work/dav1d-build"
+export PKG_CONFIG=pkg-config
 export PKG_CONFIG_LIBDIR="$work/dependencies/lib/pkgconfig"
 export PKG_CONFIG_PATH=
+pkg-config --modversion dav1d
 
 cd "ffmpeg-$version"
 
@@ -36,7 +38,7 @@ cd "ffmpeg-$version"
     --cc=x86_64-w64-mingw32-gcc-win32 --enable-cross-compile \
     --enable-static --disable-shared --disable-autodetect --enable-schannel \
     --enable-w32threads --disable-pthreads --disable-ffplay --disable-doc \
-    --disable-debug --enable-libdav1d --pkg-config-flags=--static --extra-ldflags=-static
+    --disable-debug --enable-libdav1d --pkg-config=pkg-config --pkg-config-flags=--static --extra-ldflags=-static
 make -j"$(nproc)" ffmpeg.exe ffprobe.exe
 for program in ffmpeg.exe ffprobe.exe; do
     x86_64-w64-mingw32-strip "$program"
