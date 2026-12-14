@@ -200,7 +200,7 @@ jobs:
           Copy-Item $artifact $smoke -Recurse
           $exe = Join-Path $smoke 'VeryBadYoutubeDownloader.exe'
           python -c "import subprocess, sys; subprocess.run([sys.argv[1], '--smoke-test'], check=True, timeout=30)" $exe
-          if (!(Test-Path (Join-Path $smoke 'logs/app.log'))) { throw 'Application did not initialize' }
+          if (!(Test-Path (Join-Path $smoke 'logs/crash.log'))) { throw 'Application logging did not initialize' }
       - name: Zip release
         env:
           RELEASE_TAG: ${{ needs.version-gate.outputs.tag }}
