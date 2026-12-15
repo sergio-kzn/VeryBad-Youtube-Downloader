@@ -9,7 +9,7 @@ var StatusBar = (function () {
   var proxyLabel = null, browserIcon = null, connDot = null, statsLabel = null;
   var versionBtn = null;
   var lastMeta = null, menuEl = null;
-  var updateFlowApproval = null;
+
 
   function build() {
     root = document.getElementById('statusBar');
@@ -115,8 +115,8 @@ var StatusBar = (function () {
     // Иконку/подпись ставит update(meta) из meta.update; в хроме SVG-ссылка
     // не существует до первого use — держим заглушку.
     versionBtn.innerHTML =
-      '<span class="versionText"></span><svg class="icon hidden"></svg>';
-    versionBtn.addEventListener('click', onVersionClick);
+      '<span class="versionText"></span><svg class="icon hidden"><use></use></svg>';
+    Updates.bind(versionBtn);
     root.appendChild(versionBtn);
 
     function syncSelectionOffset() {
@@ -286,121 +286,6 @@ var StatusBar = (function () {
     return lines.join('\n');
   }
 
-  // Единая установка на цикл: статус-бар, «О программе» и настройки могут
-  // увидеть staged одновременно — window-гард не даёт слать updates_install
-  // дважды (двойной _force_quit).
-  function installUpdate() {
-    Api.updates_install_once().then(function (r) {
-      if (r && r.duplicate) return;
-      if (!r || !r.ok) Dialogs.toast(I18n.t('Не удалось запустить установщик обновления'));
-      else if (lastMeta && lastMeta.update) {
-        lastMeta.update.status = 'installing';
-        updateVersionButton(lastMeta.update);
-      }
-    }).catch(function () { Dialogs.toast(I18n.t('Не удалось запустить установщик обновления')); });
-  }
-
-  // Клик по версии: есть готовое/доступное обновление — предлагаем
-  // установку, иначе запускаем проверку (молча при check в процессе).
-  function onVersionClick() {
-    var upd = (lastMeta && lastMeta.update) || {};
-    if (['checking', 'downloading', 'installing'].includes(upd.status)) return;
-    if (upd.status === 'staged' || upd.staged) {
-      Dialogs.confirm(
-        I18n.t('Обновление до {} скачано. Перезапустить приложение сейчас?')
-          .replace('{}', upd.latest || upd.current),
-        I18n.t('Приложение закроется, обновится и запустится заново.'))
-        .then(function (ok) {
-          if (ok) installUpdate();
-        });
-      return;
-    }
-    if (upd.available) {
-      Dialogs.confirm(
-        I18n.t('Доступна новая версия {}. Установить сейчас?')
-          .replace('{}', upd.latest),
-        I18n.t('Приложение закроется, обновится и запустится заново.'))
-        .then(function (ok) {
-          if (ok) {
-            updateFlowApproval = { version: String(upd.latest || '') };
-            Api.updates_apply().then(function (r) {
-              if (!r || !r.ok) {
-                updateFlowApproval = null;
-                Dialogs.toast(I18n.t('Не удалось начать загрузку обновления'));
-              }
-            }).catch(function () { updateFlowApproval = null; Dialogs.toast(I18n.t('Не удалось начать загрузку обновления')); });
-          }
-        });
-      return;
-    }
-    Dialogs.toast(I18n.t('Проверка обновлений…'));
-    Api.updates_check();
-  }
-
-  function updateVersionButton(update) {
-    var upd = update || {};
-    if (upd.status === 'error' || upd.status === 'installing') {
-      updateFlowApproval = null;
-    }
-    var textEl = versionBtn.querySelector('.versionText');
-    var iconEl = versionBtn.querySelector('.icon');
-    var current = upd.current ? 'v' + upd.current : '';
-    var latest = upd.latest ? 'v' + upd.latest : '';
-    var busy = upd.status === 'checking' || upd.status === 'downloading';
-    var staged = upd.status !== 'installing'
-      && (upd.status === 'staged' || !!upd.staged);
-    var text;
-    if (busy) text = current + ' · ' + I18n.t(upd.status === 'downloading' ? 'Скачивание…' : 'Проверка…');
-    else if (upd.status === 'installing') text = current + ' · ' + I18n.t('Установка…');
-    else if (staged && latest) text = current + ' → ' + latest + ' · ' + I18n.t('Установить');
-    else if (upd.available && latest) text = current + ' → ' + latest;
-    else text = current;
-    if (textEl.textContent !== text) textEl.textContent = text;
-    // Иконка видна и у staged: rotate-ccw = «установить/перезапуститься»,
-    // download остаётся для доступного, но ещё не скачанного обновления.
-    var showIcon = !!latest && upd.status !== 'installing'
-      && (staged || (!!upd.available && !staged));
-    iconEl.classList.toggle('hidden', !showIcon);
-    if (showIcon) {
-      iconEl.innerHTML = '<use href="#icon-'
-        + (staged ? 'rotate-ccw' : 'download') + '"></use>';
-    }
-    versionBtn.classList.toggle('updateReady',
-      staged || (!!upd.available && upd.status !== 'installing'));
-    versionBtn.classList.toggle('checking', busy);
-    // Ошибка отличима от «есть действие»: отдельный warning-цвет.
-    versionBtn.classList.toggle('updateError',
-      upd.status === 'error' && !!upd.error);
-    var title;
-    if (staged) {
-      title = I18n.t('Обновление скачано и готово к установке');
-      if (updateFlowApproval) {
-        if (String(upd.latest || '') === updateFlowApproval.version) {
-          updateFlowApproval = null;
-          setTimeout(installUpdate, 0);
-        } else updateFlowApproval = null;
-      }
-    } else if (upd.status === 'installing') {
-      title = I18n.t('Установщик запущен. Приложение закроется для обновления.');
-    } else if (upd.available) {
-      title = I18n.t('Обновление доступно: {} → {} · клик — установить')
-        .replace('{}', current).replace('{}', latest);
-    } else if (busy) {
-      title = I18n.t(upd.status === 'downloading' ? 'Скачивание…' : 'Проверка обновлений…');
-    } else {
-      title = I18n.t('Версия {} · клик — проверить обновления')
-        .replace('{}', current);
-    }
-    if (upd.status === 'error' && upd.error) {
-      title += '\n' + I18n.t('Не удалось проверить обновления: {}')
-        .replace('{}', upd.error);
-    }
-    // «Что нового» показываем и у staged: заметки остаются в состоянии.
-    if ((upd.available || staged) && upd.release_notes) {
-      title += '\n\n' + I18n.t('Что нового') + ':\n' + upd.release_notes;
-    }
-    if (versionBtn.title !== title) versionBtn.title = title;
-  }
 
   function update(meta) {
     if (!root) build();
@@ -433,8 +318,8 @@ var StatusBar = (function () {
       .replace('{}', stats.total_downloaded || 0)
       .replace('{}', fmtHours(stats.total_seconds));
     statsLabel.title = statsTooltip(stats);
-    updateVersionButton(meta.update);
+    Updates.receive(meta.update);
   }
 
-  return { update: update, installUpdate: installUpdate };
+  return { update: update };
 })();

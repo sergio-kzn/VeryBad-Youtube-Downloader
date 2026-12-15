@@ -74,6 +74,7 @@
   <script src="js/i18n.js"></script>
   <script src="js/api.js"></script>
   <script src="js/dialogs.js"></script>
+  <script src="js/updates.js"></script>
   <script src="js/settings.js"></script>
   <script src="js/template_editor.js"></script>
   <script src="js/columns_dialog.js"></script>
@@ -86,8 +87,9 @@
     window.__jsErrors.push({msg: String(msg), src: src, line: line, col: col});
   };
 
+  window.StatusBar = { update: function (meta) { Updates.receive(meta.update); } };
   window.App = {
-    onTasks: function () {},
+    onTasks: function (tasks, meta) { if (meta) Updates.receive(meta.update); },
     onEngineEvent: function () {},
   };
 

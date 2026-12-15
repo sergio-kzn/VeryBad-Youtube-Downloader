@@ -699,147 +699,6 @@ var Toolbar = (function () {
     });
   }
 
-  // --- Обновления в «О программе» -----------------------------------------
-  var aboutPollTimer = null;
-  var aboutUpdateApproval = null;
-
-  function describeUpdateState(st) {
-    if (!st) return '';
-    if (st.status === 'checking') return I18n.t('Проверка обновлений…');
-    if (st.status === 'downloading') return I18n.t('Скачивание…');
-    if (st.status === 'installing') return I18n.t('Установка…');
-    if (st.status === 'staged' || st.staged) {
-      return I18n.t('Скачано обновление: {} → {}').replace('{}', 'v' + st.current)
-        .replace('{}', 'v' + st.latest);
-    }
-    if (st.status === 'error') {
-      return I18n.t('Не удалось проверить обновления: {}')
-        .replace('{}', st.error || '');
-    }
-    if (st.available) {
-      return I18n.t('Обновление доступно: {} → {}')
-        .replace('{}', 'v' + st.current)
-        .replace('{}', 'v' + (st.latest || ''));
-    }
-    return I18n.t('У вас последняя версия');
-  }
-
-  function stopAboutPoll() {
-    if (aboutPollTimer) { clearInterval(aboutPollTimer); aboutPollTimer = null; }
-  }
-
-  // Установка через общий guard статус-бара: один вызов updates_install
-  // на цикл, даже если staged одновременно увидели диалог и статус-бар.
-  function installUpdate() {
-    Api.updates_install_once().then(function (r) {
-      if (r && r.duplicate) return;
-      if (!r || !r.ok) Dialogs.toast(I18n.t('Не удалось запустить установщик обновления'));
-      else refreshAboutUpdateStatus({ status: 'installing' });
-    }).catch(function () { Dialogs.toast(I18n.t('Не удалось запустить установщик обновления')); });
-  }
-
-  // Клик по строке статуса: доступно/готово — предлагаем установку,
-  // иначе запускаем проверку и опрашиваем результат, пока диалог открыт.
-  function onAboutUpdateClick() {
-    Api.updates_state().then(function (st) {
-      if (st && ['checking', 'downloading', 'installing'].includes(st.status)) return;
-      if (st && (st.status === 'staged' || st.staged)) {
-        Dialogs.confirm(
-          I18n.t('Обновление до {} скачано. Перезапустить приложение сейчас?')
-            .replace('{}', st.latest || st.current),
-          I18n.t('Приложение закроется, обновится и запустится заново.'))
-          .then(function (ok) {
-            if (ok) installUpdate();
-          });
-        return;
-      }
-      if (st && st.available && st.status !== 'staged' && !st.staged) {
-        Dialogs.confirm(
-          I18n.t('Доступна новая версия {}. Установить сейчас?')
-            .replace('{}', st.latest),
-          I18n.t('Приложение закроется, обновится и запустится заново.'))
-          .then(function (ok) {
-            if (ok) {
-              aboutUpdateApproval = { version: String(st.latest || '') };
-              Api.updates_apply().then(function (r) {
-                if (!r || !r.ok) {
-                  aboutUpdateApproval = null;
-                  Dialogs.toast(I18n.t('Не удалось начать загрузку обновления'));
-                  return;
-                }
-                // Одобренный цикл: сами доводим до staged и ставим
-                // (handoff refreshAboutUpdateStatus), а не ждём статус-бар.
-                startAboutPoll();
-              }).catch(function () {
-                aboutUpdateApproval = null;
-                Dialogs.toast(I18n.t('Не удалось начать загрузку обновления'));
-              });
-            }
-          });
-        return;
-      }
-      Api.updates_check();
-      Api.updates_state().then(refreshAboutUpdateStatus);
-      startAboutPoll();
-    }).catch(function () {});
-  }
-
-  function startAboutPoll() {
-    stopAboutPoll();
-    aboutPollTimer = setInterval(function () {
-      Api.updates_state().then(function (st) {
-        refreshAboutUpdateStatus(st);
-        if (st && st.status !== 'checking' && st.status !== 'downloading') {
-          stopAboutPoll();
-        }
-      }).catch(function () {});
-    }, 1000);
-  }
-
-  function refreshAboutUpdateStatus(st) {
-    var statusEl = document.getElementById('aboutUpdateStatus');
-    if (!statusEl) return;
-    if (st && st.status === 'error') aboutUpdateApproval = null;
-    var text = describeUpdateState(st);
-    if (statusEl.textContent !== text) statusEl.textContent = text;
-    var notes = document.getElementById('aboutUpdateNotes');
-    if (notes) {
-      var body = notes.querySelector('pre');
-      if (body.textContent !== (st && st.release_notes || '')) notes.open = true;
-      notes.querySelector('summary').textContent = I18n.t('Что нового') + ' · v'
-        + (st && (st.staged || st.available ? st.latest : st.current) || '');
-      body.textContent = st && st.release_notes || '';
-      notes.hidden = !body.textContent;
-    }
-    var btn = document.getElementById('aboutCheckUpdateBtn');
-    if (btn) {
-      var staged = st && st.status !== 'installing'
-        && (st.status === 'staged' || st.staged);
-      var busy = st && ['checking', 'downloading', 'installing'].indexOf(st.status) >= 0;
-      var label = busy ? describeUpdateState(st)
-        : staged ? I18n.t('Установить обновление')
-        : st && st.available ? I18n.t('Скачать и установить')
-        : st && st.status === 'error' ? I18n.t('Не удалось проверить обновления')
-        : I18n.t('Проверить обновления');
-      var labelEl = btn.querySelector('.updateActionLabel');
-      var use = btn.querySelector('use');
-      btn.disabled = !!busy;
-      labelEl.textContent = label;
-      use.setAttribute('href', '#icon-' + (staged ? 'rotate-ccw' : 'download'));
-      use.parentNode.classList.toggle('hidden',
-        !(staged || (st && st.available && !busy)));
-    }
-    if (aboutUpdateApproval && st && st.status !== 'installing'
-        && (st.status === 'staged' || st.staged)) {
-      if (String(st.latest || '') === aboutUpdateApproval.version) {
-        aboutUpdateApproval = null;
-        installUpdate();
-      } else aboutUpdateApproval = null;
-    } else if (aboutUpdateApproval && st
-               && st.status !== 'checking' && st.status !== 'downloading') {
-      aboutUpdateApproval = null;
-    }
-  }
 
   function openAboutDialog() {
     closeToolbarPopups();
@@ -875,7 +734,7 @@ var Toolbar = (function () {
       updBtn.classList.add('updateActionBtn');
       updBtn.innerHTML = '<svg class="icon" aria-hidden="true"><use></use></svg>'
         + '<span class="updateActionLabel"></span>';
-      updBtn.addEventListener('click', onAboutUpdateClick);
+
       updRow.appendChild(updStatus);
       updRow.appendChild(updBtn);
       var notes = document.createElement('details');
@@ -890,12 +749,7 @@ var Toolbar = (function () {
       notes.appendChild(notesText);
       updRow.appendChild(notes);
       text.appendChild(updRow);
-      Api.updates_state().then(function (st) {
-        refreshAboutUpdateStatus(st);
-        if (st && (st.status === 'checking' || st.status === 'downloading')) {
-          startAboutPoll();
-        }
-      }).catch(function () {});
+      Updates.bind(updBtn);
     });
     Api.get_about_assets().then(function (res) {
       if (!res || !res.ok) return;
@@ -949,8 +803,7 @@ var Toolbar = (function () {
     });
     el('aboutOk').addEventListener('click', function () {
       el('aboutDialog').classList.add('hidden');
-      stopAboutPoll();
-      aboutUpdateApproval = null;
+
     });
     el('changelogClose').addEventListener('click', function () {
       el('changelogDialog').classList.add('hidden');
@@ -960,7 +813,7 @@ var Toolbar = (function () {
         // Клик по затемнению (не по диалогу) закрывает.
         if (e.target === el(id)) {
           el(id).classList.add('hidden');
-          if (id === 'aboutDialog') { stopAboutPoll(); aboutUpdateApproval = null; }
+
         }
       });
     });

@@ -123,6 +123,7 @@ def _inject_bootstrap() -> None:
         # Подтверждаем запуск только если bootstrap главного окна выполнен.
         import updater
         updater.mark_updated_ok()
+        _startup_update_check()
     except Exception as exc:
         logging.getLogger("webview_app").warning(
             "Bootstrap/подтверждение обновления не выполнено: %s", exc)
@@ -238,31 +239,7 @@ def _startup_update_check() -> None:
             "Автопроверка обновлений недоступна: %s", exc)
         return
 
-    def work():
-        try:
-            import updater
-            state = updater.check_release(_config, manual=False)
-            if state.get("available"):
-                logging.getLogger("webview_app").info(
-                    "Доступно обновление: %s -> %s",
-                    state.get("current"), state.get("latest"))
-                if _config.get("updates.auto_install", False) and getattr(sys, "frozen", False):
-                    staged = updater.download_and_stage(_config, "", "")
-                    if staged.get("staged") or staged.get("status") == "staged":
-                        while _has_active_downloads():
-                            time.sleep(5)
-                        result = _updates_install_api()
-                        if not result or not result.get("ok"):
-                            logging.getLogger("webview_app").warning(
-                                "Автоустановка обновления не удалась: %s",
-                                (result or {}).get("error"))
-        except Exception as exc:
-            logging.getLogger("webview_app").warning(
-                "Автопроверка обновлений не удалась: %s", exc)
-        _bridge._queue_status_meta()
-
-    threading.Thread(target=work, name="startup-update-check",
-                     daemon=True).start()
+    _bridge.api._start_update("startup")
 
 
 def _start_activation_server(guard) -> None:
@@ -375,9 +352,7 @@ def main() -> None:
     # pywebview строит js-мост по атрибутам объекта)
     _bridge.api.force_quit = _force_quit_api
     _bridge.api.set_theme = _set_theme_api
-    _bridge.api.updates_install = _updates_install_api
-    # Автопроверка обновлений при старте — фон, UI не ждёт.
-    _startup_update_check()
+    _bridge.api._install_update = _updates_install_api
     # Клик по кнопке тоста -> развернуть окно (Phase 5)
     notifications2.set_activation_callback(show_window)
 

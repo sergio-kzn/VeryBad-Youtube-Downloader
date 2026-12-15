@@ -169,6 +169,7 @@ body.downloadsPaused #pauseBanner { display: flex; }
 
 .statusBar {
   position: static;
+  flex-wrap: wrap;
   flex: 0 0 auto;
   padding: 4px 12px;
   font-size: 11px;
@@ -178,7 +179,7 @@ body.downloadsPaused #pauseBanner { display: flex; }
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: var(--statusbar-height, 28px);
+  min-height: 28px;
   box-sizing: border-box;
 }
 .statusBar.globalPaused {

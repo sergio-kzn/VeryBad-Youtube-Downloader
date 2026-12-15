@@ -734,6 +734,8 @@ class Api:
 
     def __init__(self, bridge: "Bridge"):
         self._bridge = bridge
+        self._update_gate = threading.Lock()
+        self._update_prompt = ""
         self._pending_subtitle_ids: set[str] = set()
         self._pending_subtitle_lock = threading.Lock()
 
@@ -1132,91 +1134,100 @@ class Api:
             "browser": browser,
             "browser_active": browser["active"],
             "connection": connection,
-            "update": _update_state_snapshot(),
+            "update": self.updates_state(),
         }
 
     # --- Обновления (GitHub Releases + self_update.ps1) ---------------------
 
-    def _has_busy_downloads(self) -> bool:
-        """Активные загрузки/получение метаданных — установка отложена."""
-        with self._bridge._engine._lock:
-            for task in self._bridge._engine.tasks.values():
-                if getattr(task, "status", None) in (
-                        "downloading", "retrying", "fetching"):
-                    return True
-        return False
-
     def updates_state(self) -> dict:
-        """Состояние обновления для статус-бара, настроек и «О программе»."""
-        return _update_state_snapshot()
+        st = _update_state_snapshot()
+        st["seq"] = time.monotonic_ns() // 1000
+        st["auto_install"] = bool(self._bridge._engine.config.get("updates.auto_install", False))
+        st["prompt"] = self._update_prompt
+        st["settings_open"] = bool(getattr(self._bridge, "_secondary", None))
+        return st
+
+    def updates_claim_prompt(self, token: str) -> bool:
+        # Оба окна получают один снимок, но вопрос показываем только один раз.
+        if not self._update_gate.acquire(blocking=False):
+            return False
+        try:
+            if not token or token != self._update_prompt:
+                return False
+            self._update_prompt = ""
+            return True
+        finally:
+            self._update_gate.release()
 
     def updates_check(self) -> dict:
-        """Проверить последний релиз GitHub (фон); результат придёт в meta."""
-        bridge = self._bridge
-
-        def work():
-            import updater
-            try:
-                config = bridge._engine.config
-                checked = updater.check_release(config, manual=True)
-                if (checked.get("available") and config.get("updates.auto_install", False)
-                        and getattr(sys, "frozen", False)):
-                    staged = updater.download_and_stage(config, "", "")
-                    if staged.get("staged") or staged.get("status") == "staged":
-                        # Opt-in installation waits until active download workers are idle.
-                        while self._has_busy_downloads():
-                            time.sleep(5)
-                        import webview_app
-                        install = getattr(webview_app, "_updates_install_api", None)
-                        if install:
-                            result = install()
-                            if not result or not result.get("ok"):
-                                # Молчаливый abort оставлял состояние staged
-                                # без объяснения — пишем причину в лог.
-                                logger.warning(
-                                    "updates_check: автоустановка не удалась: %s",
-                                    (result or {}).get("error"))
-            except Exception as exc:  # check_release гасит всё сам
-                logger.warning("updates_check: %s", exc)
-            bridge._queue_status_meta()
-
-        threading.Thread(target=work, name="updates-check",
-                         daemon=True).start()
-        return {"ok": True, "started": True}
+        return self._start_update("check")
 
     def updates_apply(self) -> dict:
-        """Скачивание и подготовка установки (фон); install — отдельный вызов."""
-        if self._has_busy_downloads():
-            return {"ok": False, "error": "busy_downloads"}
+        return self._start_update("download")
+
+    def updates_install(self, version: str = "") -> dict:
+        return self._start_update("install", version)
+
+    def _start_update(self, action: str, version: str = "") -> dict:
+        import updater
         bridge = self._bridge
+        engine = bridge._engine
+        config = engine.config
+        if not self._update_gate.acquire(blocking=False):
+            return {"ok": False, "error": "busy"}
 
         def work():
-            import updater
+            stage = action
             try:
-                updater.download_and_stage(bridge._engine.config, "", "")
+                if action in ("check", "startup"):
+                    stage = "check"
+                    st = updater.check_release(config, manual=action == "check")
+                    if st["status"] == "error" or not config.get("updates.auto_install", False):
+                        return
+                    if not getattr(sys, "frozen", False):
+                        return
+                else:
+                    st = updater.state()
+                if not st["staged"] and action != "install":
+                    if not st["available"]:
+                        return
+                    stage = "download"
+                    st = updater.download_and_stage(config, "", "", release=st,
+                                                   speed_controller=engine.speed_controller)
+                    if st["status"] != "staged" or not st["staged"]:
+                        return
+                stage = "install"
+                if not st["staged"] or (version and version != st["latest"]):
+                    raise ValueError("Подготовленная версия обновления изменилась")
+                if action != "install" and not config.get("updates.auto_install", False):
+                    self._update_prompt = str(time.monotonic_ns())
+                    return
+                # Полоса общая, слоты видео не занимаем. Только выход ждёт простоя.
+                while not bridge._closed.is_set():
+                    result = self._install_update()
+                    if result.get("ok"):
+                        return
+                    if result.get("error") != "busy_downloads":
+                        raise RuntimeError(result.get("error") or "install_failed")
+                    updater._set_state(status="waiting", error="")
+                    bridge._closed.wait(1)
             except Exception as exc:
-                logger.warning("updates_apply: %s", exc)
-            bridge._queue_status_meta()
+                logger.warning("Обновление (%s): %s", stage, exc)
+                updater._set_state(status="error", error_stage=stage, error=str(exc))
+            finally:
+                self._update_gate.release()
+                bridge._queue_status_meta()
 
-        threading.Thread(target=work, name="updates-apply",
-                         daemon=True).start()
-        return {"ok": True, "started": True}
-
-    def updates_install(self) -> dict:
-        """Подтверждённая установка: выход приложения + self_update.ps1.
-
-        Метод замещается webview_app._updates_install_api при создании
-        окна (как force_quit): замена файлов возможна только после
-        штатного завершения движка в on_closed.
-        """
         try:
-            import webview_app
-            installer = getattr(webview_app, "_updates_install_api", None)
-            if installer is not None:
-                return installer()
-        except Exception as exc:
-            logger.error("updates_install: %s", exc)
-        return {"ok": False, "error": "install_unavailable"}
+            if updater.state()["status"] == "installing":
+                self._update_gate.release()
+                return {"ok": False, "error": "busy"}
+            self._update_prompt = ""
+            threading.Thread(target=work, name="updates-" + action, daemon=True).start()
+        except Exception:
+            self._update_gate.release()
+            raise
+        return {"ok": True, "started": True}
 
     def updates_mark_seen(self, version_str: str) -> dict:
         """Запомнить версию, для которой «Список изменений» показан."""

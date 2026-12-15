@@ -42,7 +42,7 @@ var Api = (function () {
     'get_about_assets', 'get_changelog', 'open_log_file',
     // Обновления (GitHub Releases)
     'updates_state', 'updates_check', 'updates_apply', 'updates_install',
-    'updates_mark_seen',
+    'updates_claim_prompt', 'updates_mark_seen',
   ];
 
   function call(method) {
@@ -73,26 +73,7 @@ var Api = (function () {
     window.addEventListener('pywebviewready', tryReady);
   }
 
-  var installInFlight = false;
-  var installAccepted = false;
-
-  function updatesInstallOnce() {
-    if (installAccepted || installInFlight) {
-      return Promise.resolve({ ok: false, duplicate: true });
-    }
-    installInFlight = true;
-    return Promise.resolve().then(function () { return exports.updates_install(); })
-      .then(function (res) {
-        installInFlight = false;
-        if (res && res.ok) installAccepted = true;
-        return res;
-      }, function (err) {
-        installInFlight = false;
-        throw err;
-      });
-  }
-
-  var exports = { call: call, updates_install_once: updatesInstallOnce };
+  var exports = { call: call };
   METHODS.forEach(function (m) {
     exports[m] = function () { return call.apply(null, [m].concat(Array.prototype.slice.call(arguments))); };
   });

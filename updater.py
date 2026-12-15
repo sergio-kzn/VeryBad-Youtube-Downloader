@@ -54,6 +54,8 @@ def updates_dir() -> Path:
 
 def _set_state(**kwargs) -> None:
     with _update_lock:
+        if "status" in kwargs:
+            _state.pop("error_stage", None)
         _state.update(kwargs)
 
 
@@ -271,7 +273,7 @@ def check_release(config, *, manual: bool = True) -> dict:
             info = parse_release(resp.json())
     except Exception as exc:
         logger.warning("Проверка обновлений не удалась: %s", exc)
-        _set_state(status="error", error=str(exc))
+        _set_state(status="error", error_stage="check", error=str(exc), available=False, latest="")
         result = state()
         _remember_check(config)
         return result
@@ -320,16 +322,22 @@ def _read_sha256_file(text: str, zip_name: str) -> str:
     raise ValueError(".sha256 не содержит ожидаемого файла")
 
 
-def download_and_stage(config, zip_url: str, sha256_url: str) -> dict:
+def download_and_stage(config, zip_url: str, sha256_url: str, *, release=None,
+                       speed_controller=None) -> dict:
     """Скачать zip, проверить SHA256 и распаковать в data/updates/staged-*.
 
     Пользовательские данные не затрагиваются: из zip берутся только
     exe/_internal/прочие файлы сборки (data/ и logs/ отбрасываются).
     """
-    import version
-    _set_state(status="downloading", error="")
+    _set_state(status="downloading", error="", downloaded=0, total=0)
     try:
-        info = check_release(config)  # освежаем URLs/версию
+        if release is None:
+            info = check_release(config)
+            if info.get("status") == "error":
+                return info
+        else:
+            # Повтор скачивания использует ссылки из последней успешной проверки.
+            info = release
         if not info.get("available"):
             raise ValueError("устанавливать нечего: новой версии нет")
         zip_url = info.get("zip_url") or zip_url
@@ -364,7 +372,8 @@ def download_and_stage(config, zip_url: str, sha256_url: str) -> dict:
         expected = _read_sha256_file(resp.text, zip_name)
 
         zip_path = base / zip_name
-        _download_file(config, zip_url, zip_path)
+        _download_file(config, zip_url, zip_path, speed_controller)
+        _set_state(status="preparing")
         digest = _sha256_of(zip_path)
         if digest != expected:
             raise ValueError(
@@ -373,6 +382,8 @@ def download_and_stage(config, zip_url: str, sha256_url: str) -> dict:
 
         staging = base / "staged-{}".format(info["latest"])
         _extract_staging(zip_path, staging)
+        if not (staging / "VeryBadYoutubeDownloader.exe").is_file():
+            raise ValueError("В архиве нет VeryBadYoutubeDownloader.exe")
         manifest = {
             "version": info["latest"],
             "release_notes": info.get("release_notes", ""),
@@ -388,11 +399,11 @@ def download_and_stage(config, zip_url: str, sha256_url: str) -> dict:
         return state()
     except Exception as exc:
         logger.warning("Скачивание/распаковка обновления не удались: %s", exc)
-        _set_state(status="error", error=str(exc))
+        _set_state(status="error", error_stage="download", error=str(exc))
         return state()
 
 
-def _download_file(config, url: str, dest: Path) -> None:
+def _download_file(config, url: str, dest: Path, speed_controller=None) -> None:
     """Потоковая загрузка в temp рядом с целью, затем атомарный replace.
 
     URL перед вызовом уже проверен на доверенный путь релиза; здесь
@@ -402,17 +413,29 @@ def _download_file(config, url: str, dest: Path) -> None:
     tmp = dest.with_name(dest.name + ".part")
     resp = config.request("GET", url, timeout=CHECK_TIMEOUT, stream=True,
                           use_proxy=bool(config.get("updates.use_proxy", True)))
-    resp.raise_for_status()
-    _assert_trusted_download_url(str(getattr(resp, "url", "") or url))
     try:
+        resp.raise_for_status()
+        _assert_trusted_download_url(str(getattr(resp, "url", "") or url))
+        headers = getattr(resp, "headers", {})
+        total = int(headers.get("Content-Length") or 0) if not headers.get("Content-Encoding") else 0
+        received = 0
+        _set_state(total=total, downloaded=0)
         with open(tmp, "wb") as fh:
-            for chunk in resp.iter_content(chunk_size=256 * 1024):
+            for chunk in resp.iter_content(chunk_size=32 * 1024):
                 if chunk:
+                    if speed_controller is not None:
+                        speed_controller.on_bytes(len(chunk))
                     fh.write(chunk)
+                    received += len(chunk)
+                    _set_state(downloaded=received)
+            if total and received != total:
+                raise ValueError("Обновление скачано не полностью")
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(tmp, dest)
     finally:
+        if hasattr(resp, "close"):
+            resp.close()
         if tmp.exists():
             try:
                 tmp.unlink()
