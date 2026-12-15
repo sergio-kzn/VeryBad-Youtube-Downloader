@@ -98,12 +98,25 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Reuse Windows FFmpeg and dav1d for this build recipe
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: build/release-ffmpeg
+          key: ffmpeg-win64-ubuntu24-v1-${{ hashFiles('scripts/build-ffmpeg.sh') }}
       - name: Install the cross-compiler
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-mingw-w64-x86-64-win32 nasm meson ninja-build pkg-config
       - name: Build FFmpeg and prepare its complete source
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         run: bash scripts/build-ffmpeg.sh build/release-ffmpeg
+      - name: Verify cached or freshly built FFmpeg
+        working-directory: build/release-ffmpeg
+        run: |
+          cmp source/build-ffmpeg.sh ../../scripts/build-ffmpeg.sh
+          sha256sum --check SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: release-ffmpeg
@@ -190,6 +203,8 @@ jobs:
             '_internal/resources/ffmpeg/ffprobe.exe',
             '_internal/licenses/ffmpeg/SHA256SUMS',
             '_internal/resources/icons/play.svg',
+            '_internal/resources/snail-icon-dark.svg',
+            '_internal/resources/snail-icon-light.svg',
             '_internal/locales/en.json',
             '_internal/CHANGELOG.md',
             '_internal/scripts/self_update.ps1',
