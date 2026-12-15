@@ -14,7 +14,8 @@ var Store = (function () {
   }
 
   function onEngineEvent(event, payload) {
-    if (event === 'task_completed' && payload && payload.status === 'repair_done') {
+    if (payload && ((event === 'task_completed' && payload.status === 'repair_done') ||
+                    (event === 'mark_finished' && payload.deleted === true))) {
       tasks.delete(payload.video_id);
       notify();
       return;

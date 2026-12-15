@@ -2960,22 +2960,19 @@ class Api:
                     tr("Отметка не выполнена: {}").format(
                         message or tr("неизвестная ошибка")),
                     flag_key="notifications.on_watched_mark_error")
-        # Событие в JS + обновление фильтра/снапшота
+        # Снимок передаёт только существующие задачи. Об удалении сообщаем явно.
+        deleted = False
+        if should_delete:
+            deleted = self._delete_files([video_id]).get("ok", False)
+            if not deleted:
+                self._bridge._js_call(
+                    "window.Dialogs && window.Dialogs.toast(window.I18n.t(%s))"
+                    % _json("Отмечено просмотренным, но файл не удалось удалить."))
         self._bridge._js_call(
             "window.App && window.App.onEngineEvent(%s, %s)"
             % (_json("mark_finished"),
                _json({"video_id": video_id, "ok": bool(ok),
-                      "message": message, "account": account})))
-        # Волна 6b: composite «отметить и удалить файл» — удаляем файл
-        # только при ok; при отмене/ошибке — нет. Следующий в очереди
-        # не запускается (веб-версия не имеет отдельной очереди — каждый
-        # mark_and_delete запускает один marker.mark()).
-        if should_delete:
-            deletion = self._delete_files([video_id])
-            if not deletion.get("ok", False):
-                self._bridge._js_call(
-                    "window.Dialogs && window.Dialogs.toast(window.I18n.t(%s))"
-                    % _json("Отмечено просмотренным, но файл не удалось удалить."))
+                      "message": message, "account": account, "deleted": deleted})))
         self._bridge._push_snapshot(force=True)
         marker = getattr(self._bridge, "_marker2", None)
         if marker is not None:
