@@ -248,6 +248,13 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+      - name: Extract release notes from changelog
+        env:
+          RELEASE_TAG: ${{ needs.version-gate.outputs.tag }}
+        run: |
+          awk -v header="[${RELEASE_TAG#v}]" '/^## / { if (found) exit; found = ($2 == header); next } found { print }' CHANGELOG.md > release-notes.md
+          grep -q '[^[:space:]]' release-notes.md
       - uses: actions/download-artifact@v4
         with:
           name: windows-release
@@ -258,5 +265,5 @@ jobs:
           files: |
             VeryBadYoutubeDownloader-*-windows-x64.zip
             VeryBadYoutubeDownloader-*-windows-x64.zip.sha256
-          generate_release_notes: true
+          body_path: release-notes.md
           draft: false
