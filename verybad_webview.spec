@@ -72,6 +72,8 @@ a = Analysis(
         ('webapp', 'webapp'),
         ('resources/icons', 'resources/icons'),
         ('resources/app.ico', 'resources'),
+        ('resources/snail-icon-dark.svg', 'resources'),
+        ('resources/snail-icon-light.svg', 'resources'),
         ('locales/en.json', 'locales'),
         ('CHANGELOG.md', '.'),
         ('licenses', 'licenses'),

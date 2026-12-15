@@ -240,6 +240,8 @@ body.downloadsPaused #pauseBanner { display: flex; }
   display: flex; align-items: center; justify-content: center;
 }
 .overlay.hidden { display: none; }
+#confirmDialog { z-index: 210; }
+#aboutDialog .dialog { max-height: 92vh; overflow-y: auto; }
 .dialog {
   background: var(--panel);
   border: 1px solid var(--border);
@@ -275,14 +277,17 @@ body.downloadsPaused #pauseBanner { display: flex; }
 /* --- Кнопка версии в статус-баре --- */
 .versionBtn .versionText { white-space: nowrap; font-size: 12px; opacity: .9; }
 .versionBtn .icon.hidden, .updateActionBtn .icon.hidden { display: none; }
-.versionBtn.updateReady { color: var(--accent); }
-.versionBtn.updateError { color: var(--warning); }
+.versionBtn { flex: none; gap: 5px; color: white; }
+.versionBtn.updateReady { background: rgba(0, 0, 0, .22); }
+.versionBtn.updateError { border-color: #ffe19a; }
 .versionBtn.checking .versionText { opacity: .6; }
 #statsLabel + .versionBtn { margin-left: 2px; }
 
 /* Строка обновлений в «О программе» */
-.aboutUpdateRow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.updateNotes { flex: 1 1 100%; text-align: left; color: var(--text); }
+.aboutUpdateRow { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; }
+.updateNotes { flex: 1 1 100%; min-width: 0; text-align: left; color: var(--text); overflow-wrap: anywhere; }
+.updateActionBtn:enabled:has(.icon:not(.hidden)) { background: var(--accent); color: white; }
+.updateActionBtn:disabled { cursor: wait; }
 .updateNotes summary { cursor: pointer; color: var(--accent); }
 .updateNotes .dialogLog { max-height: 180px; }
 .aboutUpdateStatus { color: var(--text-muted, var(--text)); }
@@ -1025,7 +1030,7 @@ input, textarea, select, .descriptionText { user-select: text; -webkit-user-sele
   position: fixed;
   right: 12px;
   bottom: 12px;
-  z-index: 120;
+  z-index: 220;
   display: flex;
   flex-direction: column;
   gap: 6px;

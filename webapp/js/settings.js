@@ -500,8 +500,8 @@ var Settings = (function () {
     if (st.status === 'downloading') return t('Скачивание…');
     if (st.status === 'installing') return t('Установка…');
     if (st.status === 'staged' || st.staged) {
-      return t('Обновление до {} скачано. Перезапустить приложение сейчас?')
-        .replace('{}', st.latest || '');
+      return t('Скачано обновление: {} → {}').replace('{}', 'v' + st.current)
+        .replace('{}', 'v' + st.latest);
     }
     if (st.status === 'error') {
       return t('Не удалось проверить обновления: {}').replace('{}', st.error || '');
@@ -522,8 +522,8 @@ var Settings = (function () {
       // обрывали опрос раньше, чем появлялся staged. Потолок 30 мин.
       if (polls > 1800) { stopUpdatePoll(); return; }
       Api.updates_state().then(function (st) {
-        if (!st || st.status === 'checking' || st.status === 'downloading') return;
-        stopUpdatePoll();
+        if (!st) return;
+        if (st.status !== 'checking' && st.status !== 'downloading') stopUpdatePoll();
         resultEl.textContent = describeUpdateState(st);
         if (onState) onState(st);
       }).catch(function () {});
@@ -574,9 +574,10 @@ var Settings = (function () {
     noteText.className = 'dialogLog';
     notes.appendChild(summary);
     notes.appendChild(noteText);
-    row.appendChild(notes);
     function applyNotes(st) {
+      if (noteText.textContent !== (st && st.release_notes || '')) notes.open = true;
       noteText.textContent = st && st.release_notes || '';
+      summary.textContent = t('Что нового') + ' · v' + (st && (st.staged || st.available ? st.latest : st.current) || '');
       notes.hidden = !noteText.textContent;
     }
     function applyButton(st) {
@@ -588,6 +589,7 @@ var Settings = (function () {
         : st && st.available ? t('Скачать и установить')
         : st && st.status === 'error' ? t('Не удалось проверить обновления')
         : t('Проверить обновления');
+      btn.disabled = !!busy;
       btnLabel.textContent = label;
       btnIcon.setAttribute('href', '#icon-' + (staged ? 'rotate-ccw' : 'download'));
       btnIcon.parentNode.classList.toggle('hidden',
@@ -612,8 +614,9 @@ var Settings = (function () {
     }
     btn.addEventListener('click', function () {
       Api.updates_state().then(function (st) {
-        if (st && st.status === 'installing') {
+        if (st && ['checking', 'downloading', 'installing'].includes(st.status)) {
           result.textContent = describeUpdateState(st);
+          pollUpdateState(result, applyState);
           return;
         }
         if (st && (st.status === 'staged' || st.staged)) {
@@ -649,21 +652,17 @@ var Settings = (function () {
             });
           return;
         }
-        if (st && (st.status === 'checking' || st.status === 'downloading'
-                   || st.status === 'installing')) {
-          result.textContent = describeUpdateState(st);
-          pollUpdateState(result, applyState);
-          return;
-        }
         runUpdateCheck(result, applyState);
       }).catch(function () { runUpdateCheck(result, applyState); });
     });
     row.appendChild(btn);
     row.appendChild(result);
+    row.appendChild(notes);
     // Актуальный статус при открытии страницы.
     Api.updates_state().then(function (st) {
-      if (st && (st.status !== 'idle' || st.staged)) result.textContent = describeUpdateState(st);
+      if (st) result.textContent = describeUpdateState(st);
       applyState(st);
+      if (st && ['checking', 'downloading'].includes(st.status)) pollUpdateState(result, applyState);
     }).catch(function () {});
     return row;
   }

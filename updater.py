@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 import zipfile
+from functools import lru_cache
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -56,6 +57,18 @@ def _set_state(**kwargs) -> None:
         _state.update(kwargs)
 
 
+@lru_cache(maxsize=4)
+def _local_notes(root: Path, release: str) -> str:
+    try:
+        text = (root / 'CHANGELOG.md').read_text(encoding='utf-8')
+    except (OSError, UnicodeError):
+        return ''
+    for section in re.split(r'(?m)^## ', text)[1:]:
+        if section.startswith(f'[{release}]'):
+            return section.partition('\n')[2].strip()
+    return ''
+
+
 def state() -> dict:
     """Снимок состояния обновлятора для статус-бара/«О программе» (JS)."""
     with _update_lock:
@@ -63,11 +76,22 @@ def state() -> dict:
     import version
     snapshot["current"] = version.__version__
     manifest = staged_manifest()
+    if (manifest and snapshot.get("available") and snapshot.get("latest")
+            and compare_versions(snapshot["latest"], manifest["version"]) > 0):
+        manifest = None
     snapshot["staged"] = bool(manifest)
     if manifest:
-        if snapshot.get("status") != "installing":
+        if snapshot["status"] in ("idle", "staged"):
             snapshot["status"] = "staged"
+        if snapshot["latest"] != manifest["version"]:
+            snapshot["release_notes"] = ""
         snapshot["latest"] = manifest["version"]
+        snapshot["release_notes"] = (snapshot["release_notes"] or manifest.get("release_notes")
+                                     or _local_notes(Path(manifest["dir"]) / "_internal", manifest["version"]))
+    elif snapshot["status"] == "staged":
+        snapshot["status"] = "idle"
+    if not manifest and not snapshot["available"]:
+        snapshot["release_notes"] = _local_notes(Path(__file__).parent, version.__version__)
     return snapshot
 
 
@@ -351,6 +375,7 @@ def download_and_stage(config, zip_url: str, sha256_url: str) -> dict:
         _extract_staging(zip_path, staging)
         manifest = {
             "version": info["latest"],
+            "release_notes": info.get("release_notes", ""),
             "sha256": digest,
             "zip": zip_name,
             "staged_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -461,7 +486,9 @@ def staged_manifest() -> dict | None:
     base = updates_dir()
     if not base.is_dir():
         return None
-    for staging in sorted(base.glob("staged-*"), reverse=True):
+    import version
+    best = None
+    for staging in base.glob("staged-*"):
         manifest_path = staging / "manifest.json"
         try:
             manifest = json.loads(
@@ -470,12 +497,19 @@ def staged_manifest() -> dict | None:
             continue
         if not isinstance(manifest, dict) or not manifest.get("version"):
             continue
+        target = manifest["version"]
+        try:
+            if (staging.name != f"staged-{target}" or
+                    compare_versions(target, best["version"] if best else version.__version__) <= 0):
+                continue
+        except ValueError:
+            continue
         if not (staging / "VeryBadYoutubeDownloader.exe").is_file():
             continue
         manifest = dict(manifest)
         manifest["dir"] = str(staging)
-        return manifest
-    return None
+        best = manifest
+    return best
 
 
 def updater_script_path() -> Path | None:

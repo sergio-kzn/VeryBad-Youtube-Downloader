@@ -17,6 +17,7 @@
   "Не удалось проверить обновления: {}": "Failed to check for updates: {}",
   "Обновление до {} скачано. Перезапустить приложение сейчас?": "Update to {} is downloaded. Restart the app now?",
   "Обновление доступно: {} → {} · клик — установить": "Update available: {} → {} · click to install",
+  "Скачано обновление: {} → {}": "Update downloaded: {} → {}",
   "Обновление доступно: {} → {}": "Update available: {} → {}",
   "Установить": "Install",
   "Установить обновление": "Install update",

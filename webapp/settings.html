@@ -58,6 +58,17 @@
     <div class="dialog"></div>
   </div>
 
+  <div id="confirmDialog" class="overlay hidden">
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+      <div id="confirmTitle" class="dialogTitle"></div>
+      <div id="confirmText" class="dialogText"></div>
+      <div class="dialogButtons">
+        <button id="confirmCancel" class="dialogBtn" data-i18n="Отмена">Отмена</button>
+        <button id="confirmOk" class="pasteMainButton" data-i18n="ОК">ОК</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toasts" class="toasts"></div>
 
   <script src="js/i18n.js"></script>

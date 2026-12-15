@@ -10,6 +10,9 @@ var Dialogs = (function () {
     if (confirmResolve) confirmResolve(false);
     el('confirmTitle').textContent = title;
     el('confirmText').textContent = text;
+    // Отдельное окно настроек не запускает init() основного окна.
+    el('confirmCancel').onclick = function () { closeConfirm(false); };
+    el('confirmOk').onclick = function () { closeConfirm(true); };
     el('confirmDialog').classList.remove('hidden');
     return new Promise(function (resolve) { confirmResolve = resolve; });
   }
@@ -471,10 +474,6 @@ var Dialogs = (function () {
 
   function init2() {
     init();
-    var cc = el('confirmCancel');
-    if (cc) cc.addEventListener('click', function () { closeConfirm(false); });
-    var ck = el('confirmOk');
-    if (ck) ck.addEventListener('click', function () { closeConfirm(true); });
     var qc = el('qualityCancel');
     if (qc) qc.addEventListener('click', function () { el('qualityDialog').classList.add('hidden'); });
     var ac = el('audioCancel');

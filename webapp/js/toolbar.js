@@ -708,9 +708,9 @@ var Toolbar = (function () {
     if (st.status === 'checking') return I18n.t('Проверка обновлений…');
     if (st.status === 'downloading') return I18n.t('Скачивание…');
     if (st.status === 'installing') return I18n.t('Установка…');
-    if (st.status === 'staged') {
-      return I18n.t('Обновление до {} скачано. Перезапустить приложение сейчас?')
-        .replace('{}', st.latest || '');
+    if (st.status === 'staged' || st.staged) {
+      return I18n.t('Скачано обновление: {} → {}').replace('{}', 'v' + st.current)
+        .replace('{}', 'v' + st.latest);
     }
     if (st.status === 'error') {
       return I18n.t('Не удалось проверить обновления: {}')
@@ -742,7 +742,7 @@ var Toolbar = (function () {
   // иначе запускаем проверку и опрашиваем результат, пока диалог открыт.
   function onAboutUpdateClick() {
     Api.updates_state().then(function (st) {
-      if (st && st.status === 'installing') return;
+      if (st && ['checking', 'downloading', 'installing'].includes(st.status)) return;
       if (st && (st.status === 'staged' || st.staged)) {
         Dialogs.confirm(
           I18n.t('Обновление до {} скачано. Перезапустить приложение сейчас?')
@@ -778,9 +778,6 @@ var Toolbar = (function () {
           });
         return;
       }
-      // В том числе при installing: установка уже идёт — новый check не запускаем.
-      if (st && (st.status === 'checking' || st.status === 'downloading'
-                 || st.status === 'installing')) return;
       Api.updates_check();
       Api.updates_state().then(refreshAboutUpdateStatus);
       startAboutPoll();
@@ -808,6 +805,9 @@ var Toolbar = (function () {
     var notes = document.getElementById('aboutUpdateNotes');
     if (notes) {
       var body = notes.querySelector('pre');
+      if (body.textContent !== (st && st.release_notes || '')) notes.open = true;
+      notes.querySelector('summary').textContent = I18n.t('Что нового') + ' · v'
+        + (st && (st.staged || st.available ? st.latest : st.current) || '');
       body.textContent = st && st.release_notes || '';
       notes.hidden = !body.textContent;
     }
@@ -823,6 +823,7 @@ var Toolbar = (function () {
         : I18n.t('Проверить обновления');
       var labelEl = btn.querySelector('.updateActionLabel');
       var use = btn.querySelector('use');
+      btn.disabled = !!busy;
       labelEl.textContent = label;
       use.setAttribute('href', '#icon-' + (staged ? 'rotate-ccw' : 'download'));
       use.parentNode.classList.toggle('hidden',

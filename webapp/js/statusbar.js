@@ -304,7 +304,7 @@ var StatusBar = (function () {
   // установку, иначе запускаем проверку (молча при check в процессе).
   function onVersionClick() {
     var upd = (lastMeta && lastMeta.update) || {};
-    if (upd.status === 'installing') return;
+    if (['checking', 'downloading', 'installing'].includes(upd.status)) return;
     if (upd.status === 'staged' || upd.staged) {
       Dialogs.confirm(
         I18n.t('Обновление до {} скачано. Перезапустить приложение сейчас?')
@@ -333,9 +333,6 @@ var StatusBar = (function () {
         });
       return;
     }
-    // В том числе при installing: установка уже идёт — новый check не запускаем.
-    if (upd.status === 'checking' || upd.status === 'downloading'
-        || upd.status === 'installing') return;
     Dialogs.toast(I18n.t('Проверка обновлений…'));
     Api.updates_check();
   }
@@ -353,8 +350,8 @@ var StatusBar = (function () {
     var staged = upd.status !== 'installing'
       && (upd.status === 'staged' || !!upd.staged);
     var text;
-    if (busy) text = I18n.t(upd.status === 'downloading' ? 'Скачивание…' : 'Проверка…');
-    else if (upd.status === 'installing') text = I18n.t('Установка…');
+    if (busy) text = current + ' · ' + I18n.t(upd.status === 'downloading' ? 'Скачивание…' : 'Проверка…');
+    else if (upd.status === 'installing') text = current + ' · ' + I18n.t('Установка…');
     else if (staged && latest) text = current + ' → ' + latest + ' · ' + I18n.t('Установить');
     else if (upd.available && latest) text = current + ' → ' + latest;
     else text = current;

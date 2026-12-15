@@ -1817,7 +1817,7 @@ class Api:
         """
         try:
             import version
-            resources = app_paths.BASE_DIR / "resources"
+            resources = Path(__file__).resolve().parent / "resources"
             assets = {"ok": False}
             for theme_name, filename in (("light", "snail-icon-dark.svg"),
                                          ("dark", "snail-icon-light.svg")):
