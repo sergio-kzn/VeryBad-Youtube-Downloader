@@ -69,7 +69,7 @@ DEFAULT_CONFIG = {
     "proxy": {
         "mode": "none",  # none — без прокси, system — системный прокси, custom — свои настройки
         "enabled": False,  # устаревшее поле v1, оставлено для совместимости
-        "type": "none",  # none, https, socks5
+        "type": "none",  # none, http, https, socks5
         "address": "",
         "port": "",
         "auth": False,
@@ -411,12 +411,17 @@ class Config:
             return None
         if not isinstance(proxies, dict):
             return None
-        # Предпочитаем HTTPS-прокси, затем HTTP, затем SOCKS
-        for scheme in ('https', 'http', 'socks5', 'socks'):
-            url = proxies.get(scheme) or proxies.get(scheme.lower())
+        schemes = ('https', 'http', 'socks5', 'socks', 'all')
+        # На Windows даже один NO_PROXY делает результат окружения непустым,
+        # и urllib.getproxies() уже не заглядывает в настройки Windows.
+        registry = getattr(urllib.request, 'getproxies_registry', None)
+        if registry and not any(proxies.get(key) for key in schemes):
+            proxies = registry()
+        for scheme in schemes:
+            url = proxies.get(scheme)
             if url:
                 if '://' not in str(url):
-                    url = f"{scheme}://{url}"
+                    url = f"{'http' if scheme == 'all' else scheme}://{url}"
                 return str(url)
         return None
 

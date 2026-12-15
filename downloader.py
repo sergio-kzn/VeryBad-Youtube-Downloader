@@ -598,6 +598,7 @@ class DownloadTask:
         self.merge_progress = 0.0  # 0..100
         self.merge_eta_seconds = 0
         self.retry_attempt = 0  # текущий номер автоповтора (0 = первая попытка)
+        self._stalled_403 = 0  # серия без продвижения, отдельно от лимита повторов
         # Фазы автоповтора (status == "retrying"):
         #   "waiting"     — пауза между попытками, UI показывает обратный отсчёт
         #   "downloading" — идёт новая попытка докачки
@@ -702,20 +703,32 @@ class DownloadTask:
     def is_paused(self) -> bool:
         return self._pause_event.is_set() is False
     
+    def reset_retry_backoff(self):
+        """Сбросить ожидание и его причину, сохранив журнал и число попыток."""
+        self._stalled_403 = 0
+        self.retry_waiting_until = 0.0
+        self.retry_phase = ""
+        self.last_error = ""
+        if self.status == "retrying":
+            self.error_message = ""
+
     def pause(self):
         self._pause_event.clear()
+        self.reset_retry_backoff()
         self.status = "paused"
     
     def resume(self):
+        self.reset_retry_backoff()
         self._pause_event.set()
         if self.status == "paused":
             self.status = "downloading"
     
     def stop(self):
         self._stop_event.set()
+        self.reset_retry_backoff()
     
     def cancel(self):
-        self._stop_event.set()
+        self.stop()
         self.status = "cancelled"
 
     # --- Статистика загрузки ------------------------------------------------
@@ -770,7 +783,7 @@ class DownloadTask:
         self.is_merging = False
         self.merge_progress = 0.0
         self.retry_attempt = 0
-        self.retry_phase = ""
+        self.reset_retry_backoff()
         self.stats_reset()
 
 
@@ -1330,6 +1343,13 @@ class DownloadEngine:
                 self.emit("task_completed", {"video_id": task.video_id, "status": "error"})
                 self.request_state_save()
 
+    def reset_retry_backoff(self):
+        """После изменения настроек не ждать старый интервал 403."""
+        with self._lock:
+            for task in self.tasks.values():
+                if task.status in ("downloading", "retrying") and task._stalled_403:
+                    task.reset_retry_backoff()
+
     def pause_task(self, video_id: str) -> bool:
         """Приостановить задачу (из сетки эскизов или контекстного меню).
 
@@ -1382,6 +1402,7 @@ class DownloadEngine:
                 # её — продолжит только после снятия общей паузы.
                 logger.info("resume_task %s: общая пауза, отказ", video_id)
                 return False
+            task.reset_retry_backoff()
             if (task.status == "paused"
                     and task._thread is not None
                     and task._thread.is_alive()):
@@ -1449,6 +1470,7 @@ class DownloadEngine:
             for task in self.tasks.values():
                 if task.status not in ("paused", "retrying"):
                     continue
+                task.reset_retry_backoff()
                 if (task.status == "paused"
                         and task._thread is not None
                         and task._thread.is_alive()):
@@ -1678,6 +1700,7 @@ class DownloadEngine:
                 return False
 
             # Сброс ошибок и событий
+            task.reset_retry_backoff()
             task.error_message = ""
             task.session_expired = False
             task._stop_event.clear()
@@ -1705,6 +1728,7 @@ class DownloadEngine:
             # Если метаданные ещё не получены (пустой title или заглушка),
             # нужно заново запустить fetch, иначе воркер будет ждать pending вечность
             needs_refetch = (not task.title) or (task.title == tr("Получение информации...")) or (not task.qualities)
+            task.reset_retry_backoff()
             if self.global_paused:
                 # Общая пауза: повтор/докачка ждут её снятия. Задача
                 # становится «Ожидание» (не в очереди), запуск после
@@ -1852,6 +1876,7 @@ class DownloadEngine:
                     t.status = "pending"
                     t.queued = True
                 preempted.append(t)
+            task.reset_retry_backoff()
             task.status = "pending"
             task.queued = True
             task.error_message = ""
@@ -2946,6 +2971,7 @@ class DownloadEngine:
         глобальный лимит из настроек продолжает работать независимо.
         """
         self._temporary_speed_limit_on = bool(enabled)
+        self.reset_retry_backoff()
         # Сбрасываем расписание полосы: старые слоты могли быть заняты под
         # предыдущий лимит (особенно при уменьшении или включении улитки).
         self.speed_controller.reset()
@@ -3465,6 +3491,8 @@ class Downloader:
         # сегмента yt-dlp обнуляет счётчик — это не «минус», а новый файл.
         self._last_hook_bytes = 0
         self._last_hook_segment = -1
+        self._segment_peaks = {task.segment_current: task.segment_downloaded}
+        self._made_progress = False
         # Веса сегментов для честного общего процента: аудио обычно в разы
         # меньше видео, и «сегмент 0 из 2» не должен показывать 50%.
         self._segment_weights = self._compute_segment_weights(task)
@@ -3815,6 +3843,15 @@ class Downloader:
         if d['status'] == 'downloading':
             total = d.get('total_bytes') or d.get('total_bytes_estimate') or 0
             downloaded = d.get('downloaded_bytes', 0)
+
+            # Повторный отчёт о старом смещении .part — не новые байты.
+            segment = self.task.segment_current
+            if downloaded > self._segment_peaks.get(segment, 0):
+                self._segment_peaks[segment] = downloaded
+                if not self._made_progress:
+                    self._made_progress = True
+                    self.task.reset_retry_backoff()
+                    self.task.error_message = ""
 
             # --- Общий контроллер скорости --------------------------------
             # Считаем ТОЛЬКО прирост байт внутри одного сегмента. При смене
@@ -4608,6 +4645,7 @@ class Downloader:
     def run(self):
         """Обёртка: гарантирует удаление временной копии кук после загрузки."""
         try:
+            self.task.reset_retry_backoff()
             self._cookie_copy = _make_cookie_copy()
             self._run_impl()
         except Exception as exc:
@@ -4661,6 +4699,7 @@ class Downloader:
                 # попытки была бы неверной.
                 self._last_hook_segment = -1
                 self._last_hook_bytes = 0
+                self._made_progress = False
                 # Качество выбирается из task.selected_quality (установлено по умолчанию
                 # из настроек или пользователем из выпадающего списка).
                 quality = self.task.selected_quality or "auto"
@@ -4791,6 +4830,8 @@ class Downloader:
                     if not self.task.file_path or not Path(self.task.file_path).is_file():
                         raise yt_dlp.utils.DownloadError(tr("Файл результата не найден на диске"))
                 ydl.record_verified_download()
+                self.task.reset_retry_backoff()
+                self.task.error_message = ""
                 self.task.status = "completed"
                 self.task.progress = 100.0
                 self.task.add_log_entry(
@@ -4806,6 +4847,10 @@ class Downloader:
 
             except Exception as e:
                 error_msg = str(e)
+                if self._made_progress or not re.search(r"\bHTTP(?: Error)? 403\b", error_msg, re.I):
+                    self.task._stalled_403 = 0
+                else:
+                    self.task._stalled_403 += 1
                 self._stage("")
                 # Маркер проверки целостности: срезаем, чтобы в UI ушёл
                 # чистый текст, а ветка ниже узнала перезапуск.
@@ -4981,6 +5026,10 @@ class Downloader:
                 resumable_hint = part_exists or (not no_resume)
 
                 if can_retry and resumable_hint:
+                    stalled = self.task._stalled_403
+                    # Сначала даём новой сессии шанс с обычным интервалом.
+                    if stalled > 3 and retry_delay < 300:
+                        retry_delay = min(300, retry_delay * 2 ** min(stalled - 3, 9))
                     self.task.retry_attempt += 1
                     # Статус retrying: UI показывает фазы автоповтора и те же
                     # кнопки, что при загрузке (пауза/стоп/отмена), а в строке
@@ -5020,6 +5069,8 @@ class Downloader:
                         if self.task.is_paused():
                             paused = True
                             break
+                        if self.task.retry_phase != "waiting":
+                            break
                         if remaining > 0:
                             self.task.error_message = (
                                 tr("Ждём {}с — "
@@ -5028,6 +5079,7 @@ class Downloader:
                             if self.task_completed:
                                 self.task_completed.emit(self.task.video_id, "retrying")
 
+                    self.task.retry_waiting_until = 0.0
                     if stopped:
                         self._finalize_cancelled()
                         break
@@ -5040,6 +5092,12 @@ class Downloader:
                         break
 
                     # Пауза выдержана → следующая итерация цикла (докачка)
+                    # YoutubeDL создаётся на каждой итерации. Обновляем и
+                    # рабочую копию сессии, как при ручной докачке.
+                    if stalled and (stalled % 3 == 0 or not self.task._stalled_403):
+                        logger.info("[403] id=%s: новая сессия докачки", self.task.video_id)
+                        _drop_cookie_copy(self._cookie_copy)
+                        self._cookie_copy = _make_cookie_copy()
                     self.resume = True
                     self.task.status = "downloading"
                     self.task.retry_phase = "downloading"

@@ -673,7 +673,7 @@ def _validate_settings_values(config, values: dict):
         elif kind == "proxy_type":
             if value in (None, "", "none"):
                 value = "https"  # legacy v1 → https (план 1.1)
-            if value not in ("https", "socks5"):
+            if value not in ("http", "https", "socks5"):
                 errors[key] = tr("Недопустимое значение")
                 continue
             clean[key] = value
@@ -1070,35 +1070,26 @@ class Api:
         else:
             tooltip_lines.extend(["", tr("Действует: без ограничения")])
         # Логин и пароль не показываем в статусе прокси.
-        if proxy_mode == "none":
-            proxy_text = tr("Прокси: нет")
-        elif proxy_mode == "system":
-            url = cfg.get_system_proxy_url()
-            proxy_text = (tr("Прокси: системный ({})").format(url) if url
-                          else tr("Прокси: системный не найден — напрямую"))
-        else:
-            url = cfg.get_proxy_url()
-            if url:
-                proxy = cfg.data.get("proxy", {})
-                if proxy.get("auth", False) and "@" in url:
-                    scheme, _, rest = url.partition("://")
-                    _, _, host = rest.partition("@")
-                    url = scheme + "://***@" + host
-                proxy_text = tr("Прокси: {}").format(url)
-            else:
-                proxy_text = tr("Прокси: не настроен (адрес/порт)")
-        browser = self._bridge._browser_status()
-        connection = dict(self._bridge._connection_state)
-        interval = int(cfg.get("connection.check_interval_seconds", 10) or 10)
         proxy_url = cfg.get_proxy_url()
         if proxy_url and "@" in proxy_url:
             scheme, _, rest = proxy_url.partition("://")
-            _, _, host = rest.partition("@")
-            proxy_url = scheme + "://***@" + host
-        if proxy_mode == "custom" and proxy_url:
+            proxy_url = scheme + "://***@" + rest.rsplit("@", 1)[-1]
+        if proxy_mode == "none":
+            proxy_text = tr("Прокси: нет")
+        elif proxy_mode == "system":
+            proxy_text = (tr("Прокси: системный ({})").format(proxy_url) if proxy_url
+                          else tr("Прокси: в системе не задан"))
+        elif proxy_url:
+            proxy_text = tr("Прокси: {}").format(proxy_url)
+        else:
+            proxy_text = tr("Прокси: не настроен (адрес/порт)")
+        browser = self._bridge._browser_status()
+        connection = dict(self._bridge._connection_state)
+        interval = int(cfg.get("connection.check_interval_seconds", 10) or 10)
+        if proxy_url:
             via = tr("Проверка идёт через прокси ({}) — как при скачивании.").format(proxy_url)
         elif proxy_mode == "system":
-            via = tr("Системный прокси не найден — проверка идёт напрямую.")
+            via = tr("В системе не задан адрес прокси. VPN в режиме TUN работает независимо от этой настройки.")
         else:
             via = tr("Прокси не используется — проверка идёт напрямую.")
         checked = connection.get("checked_at") or tr("ещё не проверялась")
@@ -1476,6 +1467,7 @@ class Api:
         engine = self._bridge._engine
         engine.config.set("temporary_speed_limit_bps", bps)
         engine.config.save()
+        engine.reset_retry_backoff()
         if bps <= 0 and getattr(engine, "_temporary_speed_limit_on", False):
             engine.set_temporary_speed_limit(False)
         self._bridge._queue_status_meta()
@@ -1535,6 +1527,7 @@ class Api:
         config.set("proxy.mode", mode)
         config.set("proxy.enabled", mode == "custom")
         config.save()
+        self._bridge._engine.reset_retry_backoff()
         self._bridge._queue_status_meta()
         self._bridge.check_connectivity()
         return {"ok": True, "mode": mode}
@@ -2652,6 +2645,7 @@ class Api:
             config.set(key, value)
         config.set("proxy.enabled", config.get_proxy_mode() == "custom")
         config.save()
+        engine.reset_retry_backoff()
         # Применяем настройки к живому движку и UI-мосту.
         try:
             engine.set_max_concurrent(
@@ -2755,6 +2749,7 @@ class Api:
             return {"ok": False, "error": str(exc)}
 
     def _youtube_session_saved(self) -> None:
+        self._bridge._engine.reset_retry_backoff()
         self._bridge._js_call(
             "window.App && window.App.onYoutubeSessionSaved && window.App.onYoutubeSessionSaved(%s)"
             % _json(self.youtube_status()))
@@ -2770,6 +2765,7 @@ class Api:
             import webview_app
             webview_app.clear_login_cookies()
             youtube_auth2.delete_saved_session()
+            self._bridge._engine.reset_retry_backoff()
             return {"ok": True}
         except Exception as exc:
             logger.error("youtube_delete_session: %s", exc)
@@ -3186,6 +3182,7 @@ class Api:
                     task.audio_only_lang = ""
                 if quality != str(task.selected_quality or "") or audio_only:
                     task.selected_quality = quality
+            task.reset_retry_backoff()
             engine.save_state()
         self._bridge._push_snapshot(force=True)
         return {"ok": True}
@@ -3217,6 +3214,7 @@ class Api:
                 task.selected_audio_language = lang
                 if getattr(task, "audio_only", False):
                     task.audio_only_lang = lang
+                task.reset_retry_backoff()
                 engine.save_state()
         self._bridge._push_snapshot(force=True)
         return {"ok": True}

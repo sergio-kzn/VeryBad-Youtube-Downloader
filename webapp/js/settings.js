@@ -122,7 +122,7 @@ var Settings = (function () {
     ] },
     { id: 'proxy', title: 'Прокси', rows: [
       { k: 'proxy.mode', type: 'proxy_mode', label: '' },
-      { k: 'proxy.type', type: 'enum', label: 'Тип прокси:', opts: ['https', 'socks5'], customOnly: 'proxy.mode' },
+      { k: 'proxy.type', type: 'enum', label: 'Тип прокси:', opts: ['https', 'http', 'socks5'], customOnly: 'proxy.mode' },
       { k: 'proxy.address', type: 'text', label: 'Адрес:', customOnly: 'proxy.mode' },
       { k: 'proxy.port', type: 'text', label: 'Порт:', customOnly: 'proxy.mode' },
       { k: 'proxy.auth', type: 'bool', label: 'Требуется авторизация', customOnly: 'proxy.mode' },
