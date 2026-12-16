@@ -50,7 +50,11 @@ var Updates = (function () {
     var bar = btn.id === 'versionBtn';
     var icon = btn.querySelector('.icon');
     var label = btn.querySelector(bar ? '.versionText' : '.updateActionLabel');
-    var text = (bar ? item.versions + ' · ' : '') + item.label;
+    var text = item.label;
+    if (bar) {
+      var versionOnly = item.action === 'check' && st.status !== 'error';
+      text = versionOnly ? item.versions : item.versions + ' · ' + item.label;
+    }
     if (label.textContent !== text) label.textContent = text;
     btn.disabled = pending || !item.action;
     icon.classList.toggle('hidden', !item.action || item.action === 'check');

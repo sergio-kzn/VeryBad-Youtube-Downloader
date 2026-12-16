@@ -567,7 +567,8 @@ def handoff() -> bool:
     except OSError as exc:
         logger.error("handoff: не удалось подготовить скрипт обновления: %s", exc)
         return False
-    log_path = base / "update.log"
+    # update.log пишет только PowerShell в UTF-8. Отдельно сохраняем ошибки запуска.
+    log_path = base / "powershell.log"
     import subprocess
     flags = 0
     if sys.platform == "win32":

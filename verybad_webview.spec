@@ -32,6 +32,8 @@ _ffprobe_path = ffmpeg_essentials_dir / "ffprobe.exe"
 _has_ffprobe = _ffprobe_path.is_file() and _ffprobe_path.stat().st_size > 0
 
 ffmpeg_files = [
+    (str(ffmpeg_essentials_dir / "FFmpeg-GPL-3.0.txt"), "licenses/ffmpeg")
+    if (ffmpeg_essentials_dir / "FFmpeg-GPL-3.0.txt").is_file() else None,
     (str(ffmpeg_essentials_dir / "ffmpeg.exe"), "resources/ffmpeg"),
     (str(_ffprobe_path), "resources/ffmpeg") if _has_ffprobe else None,
     (str(ffmpeg_essentials_dir / "SHA256SUMS"), "licenses/ffmpeg")

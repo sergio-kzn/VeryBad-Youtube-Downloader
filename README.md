@@ -54,7 +54,7 @@ python webview_app.py
 Для запуска из исходников нужен FFmpeg. Можно указать каталог с `ffmpeg.exe` и `ffprobe.exe` через `VERYBAD_FFMPEG_DIR` или добавить оба инструмента в `PATH`.
 Для сборки релизного FFmpeg на Ubuntu или WSL установите `gcc-mingw-w64-x86-64-win32 nasm meson ninja-build pkg-config`, затем запустите `bash scripts/build-ffmpeg.sh build/release-ffmpeg`.
 
-Для локальной сборки Windows создайте `.venv`, установите `.venv\Scripts\python.exe -m pip install -r requirements-build.txt` и запустите `scripts\build.bat` (обёртка над сборкой WebView2). Если релизный комплект отсутствует в `build\release-ffmpeg`, скрипт использует `build\local-ffmpeg` (достаточно `ffmpeg.exe` и `FFmpeg-GPL-3.0.txt`). Другой каталог укажите через `VERYBAD_FFMPEG_DIR`; режим `local` или `release` можно задать переменной `VERYBAD_FFMPEG_MODE`. Для включения Node.js задайте `VERYBAD_NODE_EXE` и `VERYBAD_NODE_LICENSE` с путями к официальному бинарнику и его лицензии.
+Для локальной сборки Windows создайте `.venv`, установите `.venv\Scripts\python.exe -m pip install -r requirements-build.txt` и запустите `scripts\build.bat` для сборки без установки. Для установки закройте программу и выполните `scripts\build.bat install`: в `C:\Install\VeryBadYoutubeDownloader` будут заменены EXE и `_internal`, а `data` и `logs` сохранятся. Если релизный комплект отсутствует в `build\release-ffmpeg`, скрипт использует `build\local-ffmpeg` (достаточно `ffmpeg.exe` и `FFmpeg-GPL-3.0.txt`). Другой каталог укажите через `VERYBAD_FFMPEG_DIR`; режим `local` или `release` можно задать переменной `VERYBAD_FFMPEG_MODE`. Для включения Node.js задайте `VERYBAD_NODE_EXE` и `VERYBAD_NODE_LICENSE` с путями к официальному бинарнику и его лицензии.
 
 ## 💛 Поддержать автора
 

@@ -10,21 +10,24 @@
 param(
   [Parameter(Mandatory = $true)][string]$Staged,
   [Parameter(Mandatory = $true)][string]$Install,
-  [Parameter(Mandatory = $true)][int]$AppPid,
+  [Parameter(Mandatory = $true, ParameterSetName = 'Update')][int]$AppPid,
+  [Parameter(Mandatory = $true, ParameterSetName = 'Local')][switch]$LocalInstall,
   [Parameter(Mandatory = $true)][string]$Version
 )
 
 $ErrorActionPreference = 'Stop'
 $updatesDir = Join-Path $Install 'data\updates'
-$backupApp = Join-Path $updatesDir 'backup-app'
-$backupData = Join-Path $updatesDir 'backup-data'
+$transaction = Join-Path $updatesDir ('backup-' + [guid]::NewGuid())
+$backupApp = Join-Path $transaction 'app'
+$backupData = Join-Path $transaction 'data'
 $pendingMark = Join-Path $updatesDir '.updated_pending'
 $okMark = Join-Path $updatesDir '.updated_ok'
 
 function Log([string]$message) {
   $line = '{0} {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $message
-  Add-Content -Path (Join-Path $updatesDir 'update.log') -Value $line -Encoding utf8
-  Write-Output $line
+  try { Add-Content -LiteralPath (Join-Path $updatesDir 'update.log') -Value $line -Encoding utf8 }
+  catch { [Console]::Error.WriteLine($_.Exception.Message) }
+  if ($LocalInstall) { Write-Host $line }
 }
 
 function Wait-ProcessExit([int]$procId, [int]$timeoutSec) {
@@ -37,134 +40,115 @@ function Wait-ProcessExit([int]$procId, [int]$timeoutSec) {
 }
 
 function Move-WithRetry([string]$source, [string]$dest, [int]$attempts = 5) {
-  # Файлы могут быть прихвачены ребёнком WebView2/антивирусом: 3×5 с.
+  # Файлы могут быть прихвачены ребёнком WebView2/антивирусом.
   for ($i = 1; $i -le $attempts; $i++) {
     try { Move-Item -LiteralPath $source -Destination $dest -Force; return $true }
     catch {
       Log ("Попытка {0}: не удалось переместить {1}: {2}" -f $i, $source, $_.Exception.Message)
-      Start-Sleep -Seconds 5
+      if ($i -lt $attempts) { Start-Sleep -Seconds 5 }
     }
   }
   return $false
 }
 
-New-Item -ItemType Directory -Path $updatesDir -Force | Out-Null
-Log "Апдейтер: установка версии $Version из $Staged в $Install"
-
-# 1) Ждём выхода приложения.
-if (-not (Wait-ProcessExit $AppPid 60)) {
-  Log "Приложение (pid $AppPid) не завершилось за 60 с — установка отменена."
-  exit 2
-}
-# Дети (msedgewebview2) могут держать файлы пару секунд после смерти родителя.
-Start-Sleep -Seconds 5
-
-$stagedExe = Join-Path $Staged 'VeryBadYoutubeDownloader.exe'
-if (-not (Test-Path $stagedExe)) {
-  Log "В staged нет VeryBadYoutubeDownloader.exe — установка отменена."
-  exit 3
+if ($LocalInstall) {
+  if (Get-Process -Name VeryBadYoutubeDownloader -ErrorAction SilentlyContinue) {
+    throw 'Close VeryBadYoutubeDownloader before installing.'
+  }
+} else {
+  if (-not (Wait-ProcessExit $AppPid 60)) {
+    Log "Приложение не завершилось за 60 с — установка отменена."
+    exit 2
+  }
+  Start-Sleep -Seconds 5  # Дождаться выхода дочерних процессов WebView2.
 }
 
-# 2) Обязательный бэкап настроек/истории до замены сборки.
-$dataDir = Join-Path $Install 'data'
-if (-not (Test-Path $dataDir)) {
-  Log "Папка data отсутствует — обновление отменено."
-  exit 4
-}
-if (Test-Path $backupData) { Remove-Item $backupData -Recurse -Force }
-New-Item -ItemType Directory -Path $backupData -Force | Out-Null
-try {
-  Get-ChildItem -LiteralPath $dataDir -File -Force |
-    Where-Object { $_.Name -match '\.(json|txt)$' -or $_.Name -like '*cookies*' } |
-    Copy-Item -Destination $backupData -Force -ErrorAction Stop
-} catch {
-  Log ("Бэкап данных не удался, обновление отменено: {0}" -f $_.Exception.Message)
-  Remove-Item $backupData -Recurse -Force -ErrorAction SilentlyContinue
-  exit 4
-}
-
-# Бэкап текущей сборки.
-if (Test-Path $backupApp) { Remove-Item $backupApp -Recurse -Force }
-New-Item -ItemType Directory -Path $backupApp -Force | Out-Null
 $exe = Join-Path $Install 'VeryBadYoutubeDownloader.exe'
 $internal = Join-Path $Install '_internal'
-if (-not (Test-Path $exe)) {
-  Log "В папке установки нет exe — установка отменена."
+$oldExe = Join-Path $backupApp 'VeryBadYoutubeDownloader.exe'
+$oldInternal = Join-Path $backupApp '_internal'
+$stagedExe = Join-Path $Staged 'VeryBadYoutubeDownloader.exe'
+$stagedInternal = Join-Path $Staged '_internal'
+$hadExe = Test-Path -LiteralPath $exe -PathType Leaf
+if (-not (Test-Path -LiteralPath $stagedExe -PathType Leaf) -or
+    -not (Test-Path -LiteralPath $stagedInternal -PathType Container) -or
+    (-not $hadExe -and -not $LocalInstall)) {
+  Log 'Не найдены обязательные файлы приложения.'
   exit 3
 }
-if (-not (Move-WithRetry $exe (Join-Path $backupApp 'VeryBadYoutubeDownloader.exe'))) {
-  Log "Не удалось забрать старый exe — откат не требуется, выходим."
+
+# Отдельный каталог на каждую установку: не затираем неподтверждённые бэкапы.
+New-Item -ItemType Directory -Path $backupApp -Force | Out-Null
+Log "Установка $Version из $Staged в $Install. Резервная копия: $transaction"
+if (-not $LocalInstall) {
+  foreach ($marker in @($pendingMark, $okMark)) {
+    if (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force }
+  }
+}
+New-Item -ItemType Directory -Path $backupData -Force | Out-Null
+try {
+  Get-ChildItem -LiteralPath (Join-Path $Install 'data') -File -Force |
+    Where-Object { $_.Name -match '\.(json|txt)$' -or $_.Name -like '*cookies*' } |
+    Copy-Item -Destination $backupData -Force
+} catch {
+  Log "Бэкап данных не удался: $_"
+  Remove-Item -LiteralPath $transaction -Recurse -Force
   exit 4
 }
-$appRolledBack = $false
-if (Test-Path $internal) {
-  if (-not (Move-WithRetry $internal (Join-Path $backupApp '_internal'))) {
-    Log "Не удалось забрать _internal — возвращаем exe на место."
-    Move-Item -Path (Join-Path $backupApp 'VeryBadYoutubeDownloader.exe') -Destination $exe -Force
-    exit 4
-  }
+
+if ($hadExe -and -not (Move-WithRetry $exe $oldExe)) {
+  Log 'Не удалось переместить старый exe. Установка отменена.'
+  exit 4
+}
+if ((Test-Path -LiteralPath $internal) -and -not (Move-WithRetry $internal $oldInternal)) {
+  if ($hadExe) { Move-Item -LiteralPath $oldExe -Destination $exe }
+  Log 'Не удалось переместить _internal. Установка отменена.'
+  exit 4
 }
 
-# 3) Перенос новой сборки.
+# Заменяем только файлы сборки. Не смешиваем старый и новый _internal.
 try {
-  Get-ChildItem -LiteralPath $Staged -Force |
-    Where-Object { $_.Name -notin @('data', 'logs') } |
-    Copy-Item -Destination $Install -Recurse -Force -ErrorAction Stop
-} catch {
-  Log ("Перенос новой сборки не удался: {0} — откат." -f $_.Exception.Message)
-  $appRolledBack = $true
-}
-
-# 4) Валидация новой сборки.
-if (-not $appRolledBack) {
-  $newExe = Join-Path $Install 'VeryBadYoutubeDownloader.exe'
-  $changelog = Join-Path $Install '_internal\CHANGELOG.md'
-  if (-not (Test-Path $newExe)) {
-    Log "После переноса нет exe — откат."
-    $appRolledBack = $true
-  } elseif (-not (Test-Path $changelog)) {
-    Log "После переноса нет _internal\CHANGELOG.md — откат."
-    $appRolledBack = $true
-  } else {
-    $header = Get-Content -LiteralPath $changelog -TotalCount 5 -ErrorAction SilentlyContinue
-    if (-not ($header -match [regex]::Escape("[$Version]"))) {
-      Log ("В заголовке CHANGELOG нет версии [{0}] — откат." -f $Version)
-      $appRolledBack = $true
-    }
+  Copy-Item -LiteralPath $stagedExe -Destination $exe
+  Copy-Item -LiteralPath $stagedInternal -Destination $internal -Recurse -Force
+  $changelog = Join-Path $internal 'CHANGELOG.md'
+  $header = Get-Content -LiteralPath $changelog -TotalCount 5 -Encoding utf8 |
+    Where-Object { $_ -match '^## \[' } | Select-Object -First 1
+  if (-not $header -or -not $header.StartsWith("## [$Version]")) {
+    throw "Версия CHANGELOG не совпадает с $Version"
   }
-}
-
-if ($appRolledBack) {
-  Log "Откат: восстанавливаем прежнюю сборку из бэкапа."
-  $oldExe = Join-Path $backupApp 'VeryBadYoutubeDownloader.exe'
-  $oldInternal = Join-Path $backupApp '_internal'
-  if (Test-Path $exe) { Remove-Item $exe -Recurse -Force -ErrorAction SilentlyContinue }
-  if (Test-Path $internal) { Remove-Item $internal -Recurse -Force -ErrorAction SilentlyContinue }
-  Move-Item -Path $oldExe -Destination $exe -Force
-  if (Test-Path $oldInternal) { Move-Item -Path $oldInternal -Destination $internal -Force }
-  Log "Откат завершён, перезапускаем прежнюю версию."
-  Start-Process -FilePath $exe -WorkingDirectory $Install
+  if (-not $LocalInstall) {
+    Set-Content -LiteralPath $pendingMark -Value $Version -Encoding ascii
+    Start-Process -FilePath $exe -WorkingDirectory $Install
+  }
+} catch {
+  Log "Ошибка установки: $_. Восстанавливаем прежнюю сборку."
+  if (-not $LocalInstall) { Remove-Item -LiteralPath $pendingMark -Force -ErrorAction SilentlyContinue }
+  if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe -Force }
+  if (Test-Path -LiteralPath $internal) { Remove-Item -LiteralPath $internal -Recurse -Force }
+  if ($hadExe) { Move-Item -LiteralPath $oldExe -Destination $exe }
+  if (Test-Path -LiteralPath $oldInternal) { Move-Item -LiteralPath $oldInternal -Destination $internal }
+  Log 'Откат завершён.'
+  if (-not $LocalInstall) { Start-Process -FilePath $exe -WorkingDirectory $Install }
   exit 5
 }
 
-# 5) Помечаем установку и запускаем новое приложение.
-Set-Content -Path $pendingMark -Value $Version -Encoding ascii
-Remove-Item $Staged -Recurse -Force -ErrorAction SilentlyContinue
-Log "Сборка $Version установлена, запускаем приложение."
-Start-Process -FilePath (Join-Path $Install 'VeryBadYoutubeDownloader.exe') -WorkingDirectory $Install
-
-# 6) Ждём подтверждения от приложения (updater.mark_updated_ok).
+# Локальная установка не удаляет dist и не запускает приложение.
+if ($LocalInstall) {
+  Remove-Item -LiteralPath $transaction -Recurse -Force
+  exit 0
+}
+Remove-Item -LiteralPath $Staged -Recurse -Force -ErrorAction SilentlyContinue
+Log "Сборка $Version установлена. Ждём подтверждения запуска."
 $deadline = (Get-Date).AddSeconds(120)
 while ((Get-Date) -lt $deadline) {
-  if (Test-Path $okMark) {
-    Log "Обновление подтверждено приложением — удаляем бэкапы."
-    Remove-Item $backupApp -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-Item $backupData -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-Item $okMark -Force -ErrorAction SilentlyContinue
-    Log "Готово."
+  $confirmed = Get-Content -LiteralPath $okMark -Raw -Encoding utf8 -ErrorAction SilentlyContinue
+  if ($confirmed -and $confirmed.Trim() -ceq $Version) {
+    Log 'Обновление подтверждено приложением — удаляем бэкапы.'
+    Remove-Item -LiteralPath $transaction -Recurse -Force
+    Remove-Item -LiteralPath $okMark -Force
     exit 0
   }
   Start-Sleep -Seconds 2
 }
-Log "Подтверждение за 120 с не пришло — бэкапы сохранены в $updatesDir."
+Log "Подтверждение за 120 с не пришло — бэкапы сохранены в $transaction."
 exit 6
