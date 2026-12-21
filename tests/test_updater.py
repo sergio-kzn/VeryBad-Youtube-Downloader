@@ -379,11 +379,25 @@ class DownloadAndStageTest(unittest.TestCase):
             ]}),
             assets={"VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip.sha256": sha_text.encode(),
                     "VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip": zip_bytes},
-            # Штатный редирект GitHub на CDN ассетов — доверенный хост.
+            # Новый CDN должен приниматься и для ZIP, и для SHA256.
             urls={"VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip":
-                  "https://objects.githubusercontent.com/github-production-release-asset/x?sig=abc"})
+                  "https://release-assets.githubusercontent.com/github-production-release-asset/x?sig=abc",
+                  "VeryBadYoutubeDownloader-v2.2.0-windows-x64.zip.sha256":
+                  "https://release-assets.githubusercontent.com/github-production-release-asset/y?sig=def"})
         state = updater.download_and_stage(config, "", "")
         self.assertEqual(state["status"], "staged")
+
+    def test_old_github_cdn_remains_allowed(self):
+        updater._assert_trusted_download_url(
+            "https://objects.githubusercontent.com/github-production-release-asset/x")
+
+    def test_http_and_lookalike_asset_hosts_rejected(self):
+        for url in (
+                "http://release-assets.githubusercontent.com/payload.zip",
+                "https://release-assets.githubusercontent.com.evil.example/payload.zip",
+                "https://notrelease-assets.githubusercontent.com/payload.zip"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                updater._assert_trusted_download_url(url)
 
     def test_zip_slip_rejected(self):
         buf = io.BytesIO()

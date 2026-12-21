@@ -35,7 +35,11 @@ CHECK_THROTTLE = 3600       # автопроверка при запуске н�
 
 # Хосты, на которые может вести загрузка ассета после редиректов:
 # сам github.com и его CDN релизных ассетов. Всё остальное — подмена.
-_ALLOWED_ASSET_HOSTS = {"github.com", "objects.githubusercontent.com"}
+_ALLOWED_ASSET_HOSTS = {
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+}
 
 _update_lock = threading.Lock()
 _state = {
