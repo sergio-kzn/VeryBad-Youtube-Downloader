@@ -14,10 +14,33 @@ var ContextMenu = (function () {
     });
   }
 
+  function languageMenu(item, videoId) {
+    var select = document.createElement('select');
+    select.className = 'ctxItem ctxLanguages';
+    select.setAttribute('aria-label', item.label);
+    var prompt = new Option(item.label, '');
+    prompt.disabled = true;
+    prompt.selected = true;
+    select.add(prompt);
+    item.languages.forEach(function (lang) {
+      var label = lang.name || lang.code;
+      if (label !== lang.code) label += ' (' + lang.code + ')';
+      if (lang.auto) label += I18n.t(' (авто)');
+      if (lang.downloaded) label += I18n.t(' — скачано');
+      select.add(new Option(label, lang.code));
+    });
+    select.addEventListener('change', function () {
+      if (!select.value) return;
+      close();
+      run(videoId, item.id, select.value);
+    });
+    return select;
+  }
+
   function render(items, videoId, x, y) {
     if (!items.length) return;
     menuEl = document.createElement('div');
-    menuEl.className = 'ctxMenu';
+    menuEl.className = 'ctxMenu videoMenu';
     items.forEach(function (item) {
       if (item.separator) {
         var sep = document.createElement('div');
@@ -25,8 +48,14 @@ var ContextMenu = (function () {
         menuEl.appendChild(sep);
         return;
       }
+      var languages = item.languages || [];
+      if (item.enabled && languages.length > 1) {
+        menuEl.appendChild(languageMenu(item, videoId));
+        return;
+      }
       var b = document.createElement('button');
       b.type = 'button';
+      b.disabled = !item.enabled;
       b.className = 'ctxItem' + (item.enabled ? '' : ' disabled');
       b.textContent = item.label;
       if (item.tooltip) b.title = item.tooltip;
@@ -34,7 +63,7 @@ var ContextMenu = (function () {
         b.addEventListener('click', function (e) {
           e.stopPropagation();
           close();
-          run(videoId, item.id);
+          run(videoId, item.id, languages.length ? languages[0].code : '');
         });
       }
       menuEl.appendChild(b);
@@ -48,7 +77,7 @@ var ContextMenu = (function () {
     menuEl.style.top = Math.max(0, py) + 'px';
   }
 
-  function run(videoId, action) {
+  function run(videoId, action, language) {
     function proceed() {
       Api.context_action(videoId, action).then(function (res) {
         handleResult(res, videoId, action);
@@ -75,7 +104,15 @@ var ContextMenu = (function () {
     // Диалоги, не требующие round-trip в context_action
     if (action === 'set_quality' || action === 'quality') { Dialogs.showQuality(videoId); return; }
     if (action === 'set_audio_lang') { Dialogs.showAudio(videoId); return; }
-    if (action === 'download_subtitles') { Dialogs.showSubtitles(videoId); return; }
+    if (action === 'show_subtitles') { Dialogs.showSubtitles(videoId, language); return; }
+    if (action === 'download_subtitles') {
+      Api.download_subtitles(videoId, language).then(function (res) {
+        if (!res || !res.ok) return Dialogs.toast(I18n.t('Нет субтитров'));
+        Dialogs.toast(I18n.t('Субтитры добавлены в очередь'));
+        Toolbar.refresh();
+      }).catch(function () { Dialogs.toast(I18n.t('Ошибка')); });
+      return;
+    }
     if (action === 'rename') { Dialogs.showRename(videoId); return; }
     if (action === 'probe_file') { Dialogs.showProbe(videoId); return; }
     if (action.indexOf('refresh_') === 0) { Dialogs.doRefresh(videoId, action); return; }

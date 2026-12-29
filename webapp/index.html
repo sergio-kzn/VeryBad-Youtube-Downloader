@@ -458,15 +458,13 @@
     </div>
   </div>
 
-  <!-- Диалог выбора языка субтитров -->
+  <!-- Просмотр скачанных субтитров -->
   <div id="subtitlesDialog" class="overlay hidden">
-    <div class="dialog">
-      <div class="dialogTitle" data-i18n="Субтитры">Субтитры</div>
-      <div id="subtitlesBody" class="templatePalette"></div>
+    <div class="dialog descriptionDialog">
+      <div class="dialogTitle" data-i18n="Просмотр субтитров">Просмотр субтитров</div>
+      <pre id="subtitlesBody" class="dialogLog descriptionText"></pre>
       <div class="dialogButtons">
-        <button id="subtitlesVot" class="dialogBtn hidden" data-i18n="Получить субтитры (VOT)">Получить субтитры (VOT)</button>
-        <span class="toolbarSpacer"></span>
-        <button id="subtitlesCancel" class="dialogBtn" data-i18n="Отмена">Отмена</button>
+        <button id="subtitlesCancel" class="dialogBtn" data-i18n="Закрыть">Закрыть</button>
       </div>
     </div>
   </div>

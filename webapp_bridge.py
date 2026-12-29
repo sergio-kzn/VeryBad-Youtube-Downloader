@@ -24,10 +24,11 @@ import media_repair
 import theme as app_theme
 import notifications2
 from config import Config, FILENAME_TEMPLATE_VARIABLES
-from downloader import (ENGINE_EVENTS, NotAVideoUrlError,
-                        _youtube_video_id)
+from downloader import (ENGINE_EVENTS, NotAVideoUrlError, _youtube_video_id,
+                        audio_language_display, subtitle_language_options)
 from notifications2 import NotificationCenter2, set_activation_callback
 from paste_links import MAX_MULTI_PASTE, parse_paste_links
+from subtitle_viewer import existing_subtitles, read_subtitle_text
 from webapp_cache import cache_filename, clear_cache, directory_size, thumbnail_cache_key
 logger = logging.getLogger(__name__)
 
@@ -2041,6 +2042,7 @@ class Api:
                 getattr(task, "mark_cancelled", False))
             subs_available = list(
                 getattr(task, "available_subtitles", None) or [])
+            subs_saved = dict(getattr(task, "downloaded_subtitles", None) or {})
             queue_ids = [vid for vid, t in engine.tasks.items()
                          if t.status == "pending" and t.queued]
         yt_ok, _vid = _youtube_video_id(task.url)
@@ -2048,9 +2050,9 @@ class Api:
                       "Настройки → Аккаунт YouTube")
         items = []
 
-        def add(action_id, label, tooltip="", enabled=True):
+        def add(action_id, label, tooltip="", enabled=True, **extra):
             items.append({"id": action_id, "label": label, "tooltip": tooltip,
-                          "enabled": bool(enabled), "separator": False})
+                          "enabled": bool(enabled), "separator": False, **extra})
 
         def add_sep():
             if items and not items[-1]["separator"]:
@@ -2169,13 +2171,20 @@ class Api:
                 tr("Перезапросить списки качеств и аудиодорожек из сети "
                    "(видео не трогается)."))
         vot_enabled = bool(engine.config.get("subtitles.vot.enabled", True))
-        if ("::" not in video_id and not missing
-                and status != "fetching" and not subtitles_only
-                and not is_live):
-            if subs_available:
-                add("download_subtitles", tr("Скачать субтитры…"),
-                    tr("Скачать субтитры на выбранном языке."))
-            if vot_enabled:
+        if "::" not in video_id and not subtitles_only:
+            add_sep()
+            saved = existing_subtitles(subs_saved)
+            add("show_subtitles", tr("Показать субтитры"), enabled=bool(saved),
+                languages=[{"code": code, "name": audio_language_display(code)}
+                           for code in saved])
+            can_download = not missing and status != "fetching" and not is_live
+            options = subtitle_language_options(subs_available) if can_download else []
+            for option in options:
+                option["downloaded"] = option["code"] in saved
+            add("download_subtitles", tr("Скачать субтитры"),
+                tr("Скачать субтитры на выбранном языке."), enabled=bool(options),
+                languages=options)
+            if can_download and vot_enabled:
                 add("vot_subtitles", tr("Получить субтитры (VOT)"),
                     tr("Распознать субтитры Яндексом и сохранить переводы — "
                        "работает, когда у видео нет субтитров YouTube."))
@@ -2423,8 +2432,8 @@ class Api:
             return {"ok": True}
         if action == "vot_subtitles":
             return self.download_subtitles_vot(video_id)
-        if action == "download_subtitles":
-            # Язык выбирает диалог на клиенте; без языка — сигнал открыть его
+        if action in ("download_subtitles", "show_subtitles"):
+            # Меню вызывает отдельный метод с выбранным языком.
             return {"ok": False, "code": "needs_language"}
         return {"ok": False, "error": f"unknown action {action!r}"}
 
@@ -3120,7 +3129,6 @@ class Api:
 
         Списки не раздувает снапшот — диалог запрашивает их по требованию.
         """
-        from downloader import subtitle_language_options
         engine = self._bridge._engine
         with engine._lock:
             task = engine.tasks.get(video_id)
@@ -3141,6 +3149,15 @@ class Api:
                 "preferred": str(engine.config.get(
                     "subtitles.preferred_language", "ru") or "ru"),
                 "vot_enabled": vot_enabled}
+
+    def get_subtitle_text(self, video_id: str, lang: str) -> dict:
+        """Клиент выбирает только язык, путь берём из самой задачи."""
+        engine = self._bridge._engine
+        with engine._lock:
+            task = engine.tasks.get(video_id)
+            path = (getattr(task, "downloaded_subtitles", None) or {}).get(str(lang))
+        text = read_subtitle_text(path)
+        return {"ok": bool(text), "text": text}
 
     def download_subtitles(self, video_id: str, lang: str) -> dict:
         """Скачать субтитры выбранного языка отдельной задачей."""

@@ -26,7 +26,7 @@ var Api = (function () {
     'set_quality', 'set_audio_lang', 'set_completed_audio_change',
     'rename_task', 'probe_file',
     // Субтитры: диалог выбора языка + скачивание (задача 8)
-    'get_subtitles', 'download_subtitles', 'download_subtitles_vot',
+    'get_subtitles', 'get_subtitle_text', 'download_subtitles', 'download_subtitles_vot',
     // Аватар канала в таблице (ремонт файла — обёртка ниже, через context_action)
     'get_channel_avatar',
     'get_description', 'open_video_comments', 'get_thumbnail_variant', 'set_thumbnail_variant', 'copy_text',

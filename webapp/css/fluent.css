@@ -972,6 +972,9 @@ input, textarea, select, .descriptionText { user-select: text; -webkit-user-sele
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.videoMenu { max-height: calc(100vh - 12px); overflow-y: auto; }
+.ctxLanguages { max-width: 320px; font-family: inherit; }
+.ctxLanguages option { background: var(--panel); color: var(--text); }
 .ctxItem:hover { background: var(--card-hover); }
 .ctxItem.disabled {
   color: var(--dim);

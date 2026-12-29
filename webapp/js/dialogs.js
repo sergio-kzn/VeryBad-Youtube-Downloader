@@ -3,7 +3,6 @@
 // Тексты — только существующие ключи locales/*.json.
 var Dialogs = (function () {
   function el(id) { return document.getElementById(id); }
-  var currentSubtitlesVideo = '';   // видео открытого диалога субтитров
   var confirmResolve = null;
 
   function confirmAction(title, text) {
@@ -202,49 +201,15 @@ var Dialogs = (function () {
     });
   }
 
-  // --- Диалог выбора языка субтитров ---------------------------------------
-  // Данные — по требованию через Api.get_subtitles (снапшот не раздуваем);
-  // скачивание — готовые engine.download_subtitles / _vot через мост.
-  function showSubtitles(videoId) {
-    currentSubtitlesVideo = videoId;
-    var body = el('subtitlesBody');
-    var votBtn = el('subtitlesVot');
-    body.innerHTML = '';
-    votBtn.classList.add('hidden');
-    Api.get_subtitles(videoId).then(function (res) {
-      if (!res || !res.ok) {
-        toast((res && res.error) || I18n.t('Ошибка'));
-        return;
-      }
-      var langs = res.downloaded || {};
-      (res.available || []).forEach(function (opt) {
-        var b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'dialogBtn' + (opt.code === res.selected ? ' selected' : '');
-        var label = opt.name || opt.code;
-        if (opt.auto) label += I18n.t(' (авто)');
-        if (langs[opt.code]) label += I18n.t(' — скачано');
-        b.textContent = label;
-        b.addEventListener('click', function () {
-          el('subtitlesDialog').classList.add('hidden');
-          Api.download_subtitles(videoId, opt.code).then(function (r) {
-            if (r && r.ok) {
-              toast(I18n.t('Субтитры добавлены в очередь'));
-              Toolbar.refresh();
-            } else {
-              toast((r && r.error) || I18n.t('Ошибка'));
-            }
-          });
-        });
-        body.appendChild(b);
-      });
-      // Своих субтитров нет — предлагаем VOT (Яндекс)
-      if (!(res.available || []).length && res.vot_enabled &&
-          !res.subtitles_only) {
-        votBtn.classList.remove('hidden');
-      }
+  function showSubtitles(videoId, language) {
+    function unavailable() { toast(I18n.t('Не удалось прочитать субтитры')); }
+    Api.get_subtitle_text(videoId, language).then(function (res) {
+      if (!res || !res.ok) return unavailable();
+      var body = el('subtitlesBody');
+      body.textContent = res.text;
       el('subtitlesDialog').classList.remove('hidden');
-    });
+      body.scrollTop = 0;
+    }).catch(unavailable);
   }
 
   // --- Переименование -----------------------------------------------------
@@ -494,18 +459,6 @@ var Dialogs = (function () {
     });
     var sc = el('subtitlesCancel');
     if (sc) sc.addEventListener('click', function () { el('subtitlesDialog').classList.add('hidden'); });
-    var sv = el('subtitlesVot');
-    if (sv) sv.addEventListener('click', function () {
-      el('subtitlesDialog').classList.add('hidden');
-      Api.download_subtitles_vot(currentSubtitlesVideo).then(function (r) {
-        if (r && r.ok) {
-          toast(I18n.t('Субтитры добавлены в очередь'));
-          Toolbar.refresh();
-        } else {
-          toast((r && r.error) || I18n.t('Ошибка'));
-        }
-      });
-    });
   }
 
   return {
