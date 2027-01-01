@@ -2347,38 +2347,6 @@ class DownloadEngine:
             self.save_state()
 
     @staticmethod
-    def _upgrade_frame_url(frame_name: str, url: str) -> str:
-        """Поднять разрешение автоматического кадра (0..3).
-
-        YouTube отдаёт авто-кадры 1-3 крошечными (120x90, ~2 КБ) — в
-        галерее на плитке 240x135 они выглядят размытыми. У того же кадра
-        существуют версии крупнее: vi/<id>/hq<N>.jpg (480x360) и
-        vi/<id>/maxres<N>.jpg (1280x720). Проверяем кандидатов HEAD-
-        запросом (404 — кадра в этом разрешении нет) и возвращаем первый
-        существующий; при ошибке сети — исходный URL.
-
-        Вызывается только из фоновых потоков получения метаданных.
-        """
-        if not frame_name.isdigit() or frame_name not in ('0', '1', '2', '3'):
-            return url
-        try:
-            import requests
-            base = url.rsplit('/', 1)[0]
-            for cand in (f'maxres{frame_name}.jpg', f'hq{frame_name}.jpg'):
-                test = f'{base}/{cand}'
-                try:
-                    # HEAD-проба — тоже подключение к сайту: проходит через
-                    # общий лимит одновременных подключений.
-                    with site_limiter.connection():
-                        if self.config.request("HEAD", test, timeout=5).status_code == 200:
-                            return test
-                except requests.RequestException:
-                    continue
-        except Exception:
-            pass
-        return url
-
-    @staticmethod
     def _extract_thumbnail_variants(info: dict) -> List[Dict]:
         """Извлечь уникальные варианты превью из info_dict.
 
@@ -2431,7 +2399,8 @@ class DownloadEngine:
             if cur is None or (width * height) > (cur['width'] * cur['height']):
                 by_frame[frame_name] = {
                     'name': frame_name,
-                    'url': clean,
+                    # Для запасного кадра сохраняем в том числе параметры URL.
+                    'url': url if frame_name in ('0', '1', '2', '3') else clean,
                     'width': width,
                     'height': height,
                 }
@@ -2439,10 +2408,8 @@ class DownloadEngine:
                 cur['width'] = width
                 cur['height'] = height
 
-        # Поднять разрешение авто-кадров (1-3 отдаются 120x90 — в галерее
-        # размыто; существуют hq/maxres версии того же кадра)
-        for item in by_frame.values():
-            item['url'] = DownloadEngine._upgrade_frame_url(item['name'], item['url'])
+        # Вызывается под блокировкой очереди. Крупные кадры ищем только
+        # при загрузке видимых плиток галереи, вне этой блокировки.
 
         def sort_key(item):
             n = item['name']

@@ -6,12 +6,14 @@ _progress_hook его звать нельзя.
 """
 import base64
 import ctypes
+import io
 
 import http.cookiejar
 import json
 import logging
 import os
 import queue
+import re
 import socket
 import sys
 import threading
@@ -28,6 +30,7 @@ from downloader import (ENGINE_EVENTS, NotAVideoUrlError, _youtube_video_id,
                         audio_language_display, subtitle_language_options)
 from notifications2 import NotificationCenter2, set_activation_callback
 from paste_links import MAX_MULTI_PASTE, parse_paste_links
+from site_limit import site_limiter
 from subtitle_viewer import existing_subtitles, read_subtitle_text
 from webapp_cache import cache_filename, clear_cache, directory_size, thumbnail_cache_key
 logger = logging.getLogger(__name__)
@@ -730,6 +733,38 @@ def _validate_settings_values(config, values: dict):
     return clean, errors, warnings
 
 
+def _larger_frame_urls(variant):
+    """Крупные JPEG того же автокадра YouTube, от лучшего к меньшему."""
+    name = variant.get('name')
+    if name not in ('0', '1', '2', '3'):
+        return
+    match = re.fullmatch(
+        r'https://(i[0-9]*\.ytimg\.com)/vi(?:_webp)?/([\w-]+)/(mq|hq|sd|maxres)?([0-3])\.(?:jpg|webp)',
+        variant['url'].split('?', 1)[0])
+    if not match or match[4] != name or match[3] == 'maxres':
+        return
+    base = f'https://{match[1]}/vi/{match[2]}/'
+    width = variant.get('width') or 0
+    if width < 1280:
+        yield f'{base}maxres{name}.jpg'
+    if width < 480 and match[3] not in ('hq', 'sd'):
+        yield f'{base}hq{name}.jpg'
+
+
+def _valid_frame(data, url):
+    """Ответ и старый кэш могут содержать заглушку вместо крупного кадра."""
+    from PIL import Image
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            min_width = 1280 if '/maxres' in url else 480
+            if image.width < min_width or image.height < 270:
+                return False
+            image.load()
+            return True
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return False
+
+
 class Api:
     """js_api: методы зовутся pywebview из отдельных потоков."""
 
@@ -772,22 +807,28 @@ class Api:
             if idx < 0 or idx >= len(variants):
                 return {"ok": False}
             variant = variants[idx]
-            return self._get_thumbnail_url(
-                video_id, variant.get("url"),
-                str(variant.get("name") or f"variant-{idx}"))
+            name = str(variant.get("name") or f"variant-{idx}")
+            for url in _larger_frame_urls(variant):
+                result = self._get_thumbnail_url(video_id, url, name, upgrade=True)
+                if result['ok']:
+                    # Не заменяем исходник в списке: он нужен при следующем
+                    # открытии галереи, если крупный кадр станет недоступен.
+                    return dict(result, larger_url=url)
+            return self._get_thumbnail_url(video_id, variant.get("url"), name)
         except Exception as exc:
             logger.warning("get_thumbnail_variant %s: %s", video_id, exc)
             return {"ok": False}
 
     def _get_thumbnail_url(self, video_id: str, url: str,
-                           variant: str = "") -> dict:
+                           variant: str = "", *, upgrade=False) -> dict:
         if not url:
             return {"ok": False}
         cache_key = thumbnail_cache_key(video_id, url, variant)
         with self._thumb_lock:
             data_url = self._thumb_mem.get(cache_key)
         if data_url:
-            return {"ok": True, "data_url": data_url}
+            if not upgrade or _valid_frame(base64.b64decode(data_url.split(',', 1)[1]), url):
+                return {"ok": True, "data_url": data_url}
         path = app_paths.THUMB_CACHE_DIR / cache_filename(cache_key)
         data = None
         if path.exists():
@@ -795,8 +836,8 @@ class Api:
                 data = path.read_bytes()
             except OSError:
                 data = None
-        if data is None:
-            data = self._fetch_thumbnail(cache_key, url, path)
+        if data is None or (upgrade and not _valid_frame(data, url)):
+            data = self._fetch_thumbnail(cache_key, url, path, upgrade=upgrade)
             if data is None:
                 return {"ok": False}
         data_url = "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii")
@@ -811,15 +852,15 @@ class Api:
             main_path = app_paths.THUMB_CACHE_DIR / cache_filename(main_key)
             with self._thumb_lock:
                 self._thumb_mem[main_key] = data_url
-            if not main_path.exists():
-                try:
+            try:
+                if not main_path.exists() or (upgrade and main_path.read_bytes() != data):
                     main_path.parent.mkdir(parents=True, exist_ok=True)
                     main_path.write_bytes(data)
-                except OSError:
-                    pass
+            except OSError:
+                pass
         return {"ok": True, "data_url": data_url}
 
-    def _fetch_thumbnail(self, cache_key: str, url: str, path: Path):
+    def _fetch_thumbnail(self, cache_key: str, url: str, path: Path, *, upgrade=False):
         # Дедуп: параллельные вызовы JS ждут первый скачивающий.
         with self._thumb_lock:
             event = self._thumb_inflight.get(cache_key)
@@ -837,10 +878,24 @@ class Api:
                 return base64.b64decode(data_url.split(",", 1)[1])
             return None
         try:
-            req = urllib.request.Request(
-                url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                data = resp.read()
+            if upgrade:
+                # Превью не должно ждать окончания активной загрузки видео.
+                if not site_limiter.acquire(timeout=0.25):
+                    return None
+                try:
+                    response = self._bridge._engine.config.request('GET', url, timeout=5)
+                    if response.status_code != 200:
+                        return None
+                    data = response.content
+                finally:
+                    site_limiter.release()
+                if not _valid_frame(data, url):
+                    return None
+            else:
+                req = urllib.request.Request(
+                    url, headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    data = resp.read()
             try:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(data)
@@ -852,7 +907,8 @@ class Api:
                     + base64.b64encode(data).decode("ascii"))
             return data
         except Exception as exc:
-            logger.warning("Скачивание превью %s не удалось: %s", cache_key, exc)
+            if not upgrade:
+                logger.warning("Скачивание превью %s не удалось: %s", cache_key, exc)
             return None
         finally:
             with self._thumb_lock:
@@ -1512,7 +1568,7 @@ class Api:
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
-    def set_thumbnail_variant(self, video_id: str, index: int) -> dict:
+    def set_thumbnail_variant(self, video_id: str, index: int, larger_url: str = '') -> dict:
         engine = self._bridge._engine
         with engine._lock:
             task = engine.tasks.get(video_id)
@@ -1525,8 +1581,10 @@ class Api:
                 return {"ok": False, "error": "invalid thumbnail"}
             if idx < -1 or idx >= len(variants):
                 return {"ok": False, "error": "unknown thumbnail"}
+            if larger_url and (idx < 0 or larger_url not in _larger_frame_urls(variants[idx])):
+                return {"ok": False, "error": "unknown thumbnail"}
             task.selected_thumbnail_variant = idx
-            task.thumbnail = (str(variants[idx].get("url") or "")
+            task.thumbnail = (str(larger_url or variants[idx].get("url") or "")
                               if idx >= 0 else str(getattr(task, "thumbnail", "") or ""))
             engine.save_state()
         self._bridge._push_snapshot(force=True)

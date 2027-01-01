@@ -139,14 +139,10 @@ var Dialogs = (function () {
       var button = body.querySelector('[data-variant-index="' + index + '"]');
       if (!button) return Promise.resolve(null);
       var img = button.querySelector('img');
-      if (img.dataset.loaded === '1') return Promise.resolve(img.src);
       if (img._loading) return img._loading;
-      img._loading = Api.get_thumbnail_variant(videoId, index).then(function (url) {
-        if (url) {
-          img.src = url;
-          img.dataset.loaded = '1';
-        }
-        return url;
+      img._loading = Api.get_thumbnail_variant(videoId, index).then(function (result) {
+        if (result) img.src = result.data_url;
+        return result;
       }).catch(function () { return null; });
       return img._loading;
     }
@@ -164,8 +160,8 @@ var Dialogs = (function () {
       button.appendChild(img);
       button.appendChild(label);
       button.addEventListener('click', function () {
-        loadVariant(index).then(function () {
-          return Api.set_thumbnail_variant(videoId, index);
+        loadVariant(index).then(function (result) {
+          if (result) return Api.set_thumbnail_variant(videoId, index, result.larger_url);
         }).then(function (res) {
           if (!res || !res.ok) return;
           el('thumbnailGalleryDialog').classList.add('hidden');

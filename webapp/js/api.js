@@ -93,19 +93,17 @@ var Api = (function () {
     }).catch(function () { return null; });
   };
 
-  var variantThumbCache = new Map();
+  // Изображения кэширует мост по адресу. Не запоминаем маленький кадр
+  // по индексу навсегда: при следующем открытии может появиться крупный.
   var variantThumbPending = new Map();
   exports.get_thumbnail_variant = function (video_id, index) {
     var key = video_id + ':' + index;
-    if (variantThumbCache.has(key)) return Promise.resolve(variantThumbCache.get(key));
     if (variantThumbPending.has(key)) return variantThumbPending.get(key);
     var pending = call('get_thumbnail_variant', video_id, index).then(function (res) {
-      var url = (res && res.ok && res.data_url) ? res.data_url : null;
-      if (url) variantThumbCache.set(key, url);
-      return url;
-    }).catch(function () { return null; }).then(function (url) {
+      return (res && res.ok && res.data_url) ? res : null;
+    }).catch(function () { return null; }).then(function (result) {
       variantThumbPending.delete(key);
-      return url;
+      return result;
     });
     variantThumbPending.set(key, pending);
     return pending;
@@ -143,8 +141,8 @@ var Api = (function () {
     return pending;
   };
 
-  exports.set_thumbnail_variant = function (video_id, index) {
-    return call('set_thumbnail_variant', video_id, index).then(function (res) {
+  exports.set_thumbnail_variant = function (video_id, index, largerUrl) {
+    return call('set_thumbnail_variant', video_id, index, largerUrl || '').then(function (res) {
       if (res && res.ok) thumbCache.delete(video_id);
       return res;
     });
