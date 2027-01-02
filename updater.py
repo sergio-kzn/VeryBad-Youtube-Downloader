@@ -550,7 +550,7 @@ def updater_script_path() -> Path | None:
 
 
 def handoff() -> bool:
-    """Запустить detached self_update.ps1: он дождётся смерти процесса,
+    """Запустить self_update.ps1 без окна: он дождётся смерти процесса,
     сделает swap с бэкапом и перезапустит приложение. Вызывается при
     выходе, когда состояние 'staged' и пользователь подтвердил установку.
     """
@@ -576,7 +576,9 @@ def handoff() -> bool:
     import subprocess
     flags = 0
     if sys.platform == "win32":
-        flags = (subprocess.DETACHED_PROCESS
+        # Windows PowerShell может завершиться с кодом 0 до выполнения
+        # -File при DETACHED_PROCESS. Нужна собственная невидимая консоль.
+        flags = (subprocess.CREATE_NO_WINDOW
                  | subprocess.CREATE_NEW_PROCESS_GROUP
                  | subprocess.CREATE_BREAKAWAY_FROM_JOB)
     cmd = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",

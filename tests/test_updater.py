@@ -4,6 +4,9 @@
 import hashlib
 import io
 import json
+import os
+import subprocess
+import sys
 import unittest
 import zipfile
 from pathlib import Path
@@ -432,6 +435,40 @@ class UpdaterPathsTest(unittest.TestCase):
 
     def test_handoff_without_staged_is_safe_noop(self):
         self.assertFalse(updater.handoff())
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows PowerShell")
+    def test_handoff_runs_script_even_if_breakaway_denied(self):
+        # Успешный Popen сам по себе не означает, что PowerShell исполнил -File.
+        script = Path(self._tmp.name) / "probe.ps1"
+        script.write_text(
+            "param($Staged, $Install, $AppPid, $Version)\n"
+            "Set-Content -LiteralPath (Join-Path $PSScriptRoot 'started') "
+            "-Value \"$AppPid $Version\" -Encoding ascii\n", encoding="ascii")
+        manifest = {"dir": self._tmp.name, "version": "2.2.0"}
+        popen = subprocess.Popen
+        children = []
+
+        def launch(*args, **kwargs):
+            flags = kwargs["creationflags"]
+            self.assertTrue(flags & subprocess.CREATE_NO_WINDOW)
+            self.assertFalse(flags & subprocess.DETACHED_PROCESS)
+            if flags & subprocess.CREATE_BREAKAWAY_FROM_JOB:
+                raise PermissionError("breakaway denied")
+            children.append(popen(*args, **kwargs))
+            return children[-1]
+
+        with (patch.object(sys, "frozen", True, create=True),
+              patch.object(updater, "staged_manifest", return_value=manifest),
+              patch.object(updater, "updater_script_path", return_value=script),
+              patch.object(updater, "_set_state"),
+              patch.object(subprocess, "Popen", side_effect=launch) as start):
+            self.assertTrue(updater.handoff())
+        with children[0] as child:
+            self.assertEqual(child.wait(timeout=30), 0)
+        self.assertEqual(start.call_count, 2)
+        marker = updater.updates_dir() / "started"
+        self.assertEqual(marker.read_text(encoding="ascii").strip(),
+                         f"{os.getpid()} 2.2.0")
 
     def test_updater_script_exists_in_repo(self):
         self.assertIsNotNone(updater.updater_script_path())
